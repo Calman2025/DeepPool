@@ -1,0 +1,438 @@
+/* Registration and the in-game dressing room. */
+#pickNew {
+  color: #dce6e3;
+  font-size: 14px;
+  letter-spacing: 0.35px;
+  width: 100%;
+  margin: 9px 0 0;
+  height: 38px;
+  gap: 7px;
+  border-bottom: 1px solid #dbeeed38;
+}
+#pickNew .swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffdc54;
+}
+#pickNew strong {
+  margin-right: auto;
+  font-weight: 500;
+}
+#pickNew span:last-of-type {
+  color: var(--ember);
+}
+#pickNew i {
+  transform: rotate(-90deg);
+  color: var(--ember);
+}
+#pickNew svg {
+  width: 15px;
+  height: 15px;
+}
+#popup.dressing .dialog {
+  width: min(440px, 100%);
+  padding: 24px;
+}
+#showroom {
+  position: relative;
+  background: radial-gradient(ellipse at 50% 55%, #31555a 0%, #162f33 56%, #0b1e21 100%);
+  border: 1px solid #aacccb24;
+  border-radius: 5px;
+  height: clamp(170px, 29vh, 248px);
+}
+#showroom:before {
+  content: '';
+  position: absolute;
+  bottom: 6%;
+  width: 55%;
+  left: 22.5%;
+  height: 10%;
+  background: radial-gradient(closest-side, #030d10a8, transparent);
+}
+#portrait {
+  height: 100%;
+  width: 100%;
+  position: relative;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+#portrait:active {
+  cursor: grabbing;
+}
+#spinTip {
+  position: absolute;
+  bottom: 4px;
+  text-align: center;
+  left: 0;
+  right: 0;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #c5dbdbbd;
+  pointer-events: none;
+}
+#types,
+#swatches,
+#paletteHead {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+#types button {
+  border-radius: 4px;
+  font-size: 15px;
+  padding: 10px 0;
+}
+#types button[aria-pressed='true'] {
+  color: #ffc89a;
+  border-color: var(--ember);
+  background: #b65a2129;
+}
+#paletteHead {
+  color: #9fb3b4;
+  font-size: 13px;
+  letter-spacing: 1px;
+  margin: 20px 1px 13px;
+}
+#paletteHead strong {
+  font-weight: 400;
+  color: #efefdf;
+}
+#swatches {
+  padding: 0 4px;
+}
+#swatches button {
+  width: clamp(25px, 5.6vw, 34px);
+  height: auto;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid #091517;
+  outline: 1px solid #a1b5b749;
+  margin: 0;
+  background: var(--swatch);
+  border-radius: 50%;
+}
+#swatches button[aria-pressed='true'] {
+  outline: 2px solid var(--swatch);
+  transform: scale(1.1);
+}
+#swatches button:hover {
+  filter: brightness(1.15);
+}
+#swatches button:focus-visible {
+  outline-color: white;
+  outline-offset: 4px;
+}
+#choice #applyLook {
+  margin-top: 23px;
+}
+#tools:not(.ingame) :is(#cameraKey, #chatKey) {
+  display: none;
+}
+#tools.ingame button[aria-pressed='true'] {
+  color: var(--ember);
+}
+#labels div {
+  text-align: center;
+  border: 1px solid #d1ffff23;
+  border-radius: 5px;
+  background: #051516ba;
+  text-shadow: 0 1px 3px #03070a;
+}
+#labels .self:not(.distress) {
+  color: #ffe4b2;
+}
+#labels .speech {
+  display: block;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(235px, 58vw);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  border-radius: 11px;
+  padding: 7px 12px;
+  color: #122427;
+  background: #f3faf5f5;
+  text-shadow: none;
+  font-size: 14px;
+  box-shadow: 0 3px 8px #0411174f;
+}
+.speech:after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 5px);
+  border: 5px solid transparent;
+  border-top-color: #f3faf5f5;
+}
+#talk {
+  position: absolute;
+  bottom: calc(var(--bottom) + 44px);
+  left: var(--outer);
+  width: min(362px, 90%);
+  pointer-events: none;
+  z-index: 5;
+  --raised: 0px;
+}
+#talk.open {
+  bottom: calc(var(--bottom) + var(--raised));
+  padding: 10px 13px 14px;
+  pointer-events: auto;
+  background: #061316f2;
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 34px #0006;
+  border-radius: 9px;
+}
+#chatLog {
+  max-height: 132px;
+  overflow: hidden;
+  scrollbar-width: thin;
+}
+#chatLog p {
+  margin: 4px 0;
+  padding: 4px 9px;
+  line-height: 1.55;
+  max-width: 100%;
+  width: fit-content;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  background: #061216bf;
+  border-radius: 4px;
+  font-size: 14px;
+  letter-spacing: 0.2px;
+}
+#chatLog b {
+  display: inline;
+  font-weight: 600;
+  color: #a3e5de;
+  margin-right: 10px;
+}
+#chatLog .mine {
+  color: #ffb97c;
+}
+#talk:not(.open) #chatLog p:is(.old, :nth-last-child(n + 4)) {
+  display: none;
+}
+#talk.open #chatLog {
+  max-height: min(23vh, 165px);
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+#talk.open #chatLog p {
+  padding: 3px 0;
+  background: none;
+}
+#composer header {
+  display: flex;
+  align-items: center;
+  color: #b4c4c1;
+  font-size: 12px;
+  height: 31px;
+  gap: 12px;
+}
+#composer strong {
+  font-weight: 500;
+  letter-spacing: 1px;
+}
+#chatCount {
+  font-size: 11px;
+  margin-left: auto;
+  color: #9eacab;
+}
+#closeChat {
+  width: 30px;
+  height: 30px;
+}
+#closeChat svg {
+  width: 17px;
+  height: 17px;
+}
+#emojis {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  margin: 3px 0 7px;
+}
+#emojis button {
+  border-radius: 5px;
+  height: 35px;
+  font-size: 21px;
+  letter-spacing: 0;
+}
+#emojis button:hover {
+  background: #8fc2c928;
+}
+.composeLine {
+  display: flex;
+  gap: 7px;
+}
+#chatInput {
+  background: #ffffff0e;
+  border: 1px solid #aed7dd6e;
+  border-radius: 4px;
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  user-select: text;
+  touch-action: auto;
+  font-size: 16px;
+  padding: 8px 9px;
+}
+#chatInput:focus {
+  border-color: #8bd7c6;
+}
+#chatSend {
+  width: 67px;
+  letter-spacing: 1px;
+  font-size: 15px;
+  border-radius: 4px;
+  padding: 0;
+}
+@media (max-height: 740px) {
+  .registering #english {
+    margin: 5px 0 10px;
+  }
+  #pickNew {
+    margin-top: 5px;
+    height: 32px;
+  }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  #entry.registering h1 {
+    font-size: clamp(40px, 14vh, 76px);
+  }
+  #entry.registering #english {
+    display: none;
+  }
+  #entry.registering nav {
+    margin: 4px 0 7px;
+  }
+  #popup.dressing .dialog {
+    width: min(620px, 100%);
+    padding: 14px 22px 19px;
+  }
+  #popup.dressing h2 {
+    font-size: 19px;
+    margin-bottom: 10px;
+  }
+  #appearance {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    align-items: center;
+    gap: 20px;
+  }
+  #showroom {
+    height: clamp(160px, 52vh, 224px);
+  }
+  #types button {
+    margin: 0;
+  }
+  #talk.open {
+    bottom: calc(7px + var(--raised));
+  }
+  #talk.open #chatLog {
+    max-height: 17vh;
+  }
+  #emojis button {
+    height: 31px;
+  }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  #tools.ingame #guide {
+    display: none;
+  }
+  #tools.ingame {
+    gap: 0;
+  }
+  #tools.ingame button {
+    min-width: 32px;
+  }
+  #tools.ingame svg {
+    width: 19px;
+    height: 19px;
+  }
+  #talk:not(.open) {
+    left: auto;
+    right: var(--outer);
+    top: calc(var(--top) + 36px);
+    bottom: auto;
+    width: 35%;
+  }
+  #talk:not(.open) #chatLog {
+    max-height: 74px;
+    display: flex;
+    flex-direction: column;
+    align-items: end;
+    justify-content: flex-end;
+  }
+  #talk:not(.open) #chatLog p {
+    font-size: 11px;
+    margin: 1px 0;
+    padding: 3px 6px;
+  }
+  #labels div {
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+  #labels .speech {
+    font-size: 13px;
+    padding: 5px 9px;
+    max-width: 165px;
+  }
+}
+@media (max-width: 400px) {
+  #tools.ingame {
+    display: grid;
+    grid-template-columns: repeat(3, 32px);
+    gap: 0;
+  }
+  #talk:not(.open) {
+    top: calc(var(--top) + 75px);
+    width: 39%;
+  }
+  #talk.open {
+    width: calc(100% - 2 * var(--outer));
+  }
+  #popup.dressing .dialog {
+    padding: 18px;
+  }
+}
+.sideways #entry.registering h1 {
+  font-size: 14vw;
+}
+.sideways #entry.registering #english {
+  display: none;
+}
+.sideways #popup.dressing .dialog {
+  width: min(620px, 100%);
+  padding: 14px 22px 19px;
+}
+.sideways #popup.dressing h2 {
+  font-size: 19px;
+  margin-bottom: 10px;
+}
+.sideways #appearance {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  align-items: center;
+  gap: 20px;
+}
+.sideways #showroom {
+  height: clamp(145px, 52vw, 228px);
+}
+.sideways #talk.open #chatLog {
+  max-height: 18vw;
+}
+.sideways #tools.ingame {
+  display: flex;
+}
+.sideways #talk:not(.open) {
+  top: calc(var(--top) + 39px);
+}

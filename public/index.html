@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#050d0e" />
+    <title>深池 · DEEP POOL</title>
+    <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./social.css" />
+    <link rel="stylesheet" href="./doubao.css" />
+    <link rel="preload" href="./assets/depths.png" as="image" />
+  </head>
+  <body>
+    <svg aria-hidden="true" width="0" height="0" style="position: absolute">
+      <defs>
+        <filter
+          id="ink"
+          x="-10%"
+          y="-20%"
+          width="120%"
+          height="140%"
+          color-interpolation-filters="sRGB"
+        >
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency=".09 .25"
+            numOctaves="4"
+            seed="8"
+            result="grain"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="grain"
+            scale="6"
+            xChannelSelector="R"
+            yChannelSelector="B"
+            result="brush"
+          />
+          <feColorMatrix
+            in="grain"
+            type="matrix"
+            values="0 0 0 0 .02  0 0 0 0 .03  0 0 0 0 .03   0 7 0 0 -3.9"
+            result="flakes"
+          />
+          <feComposite in="flakes" in2="brush" operator="in" result="chips" />
+          <feMerge>
+            <feMergeNode in="brush" />
+            <feMergeNode in="chips" />
+          </feMerge>
+        </filter>
+      </defs>
+    </svg>
+    <main id="gate">
+      <div class="art"></div>
+      <div class="veil"></div>
+      <div id="motes"></div>
+      <div id="network">
+        <i></i><span id="online">连接中</span><b></b><span data-icon="crew"></span
+        ><span id="population">— 人在线</span>
+      </div>
+      <div id="entry">
+        <h1 aria-label="深池"><span>深</span><span>池</span></h1>
+        <div id="english"><i></i>DEEP POOL<i></i></div>
+        <form id="account" autocomplete="on">
+          <nav>
+            <button type="button" id="login" class="chosen">登录</button
+            ><button type="button" id="register">注册</button>
+          </nav>
+          <label class="field"
+            ><span data-icon="person"></span
+            ><input
+              id="username"
+              name="username"
+              placeholder="玩家昵称"
+              aria-label="玩家昵称"
+              maxlength="12"
+              required
+              autocomplete="username"
+          /></label>
+          <label class="field"
+            ><span data-icon="lock"></span
+            ><input
+              id="password"
+              name="password"
+              type="password"
+              placeholder="密码"
+              aria-label="密码"
+              maxlength="72"
+              required
+              autocomplete="current-password" /><button
+              id="show"
+              data-icon="eye"
+              type="button"
+              aria-label="显示密码"
+            ></button
+          ></label>
+          <button type="button" id="pickNew" hidden>
+            <span class="swatch"></span><strong id="newLook">蜜桃团团 · 奶糖黄</strong>
+            <span>选择形象</span><i data-icon="chevron"></i>
+          </button>
+          <div id="error" role="alert"></div>
+          <button class="primary" id="enter">
+            <span data-icon="door"></span><span id="enterText">进入深池</span>
+          </button>
+          <button type="button" id="guest" title="游客进度仅在本次连接有效">
+            <i></i>游客体验<i></i>
+          </button>
+        </form>
+      </div>
+      <footer><span data-icon="phones"></span>建议佩戴耳机体验</footer>
+      <div id="edition">V1.4.0</div>
+    </main>
+    <main id="play" hidden>
+      <canvas id="scene" tabindex="0" aria-label="深池游戏画面"></canvas>
+      <div id="lens"></div>
+      <div id="spray"></div>
+      <div id="dimmer"></div>
+      <div id="hud">
+        <div id="team">
+          <div class="chapter">
+            <strong id="level">01</strong>
+            <div>
+              <small>关卡 <span>/ 10</span></small>
+              <h2 id="location"></h2>
+            </div>
+          </div>
+          <button id="fold">
+            <span data-icon="crew"></span><span id="count">队伍</span><span id="charges"></span
+            ><span data-icon="chevron"></span>
+          </button>
+          <div id="people"></div>
+        </div>
+        <div id="bearing">
+          <div class="scale"><b id="direction"></b></div>
+          <span id="meters"></span>
+        </div>
+        <div id="cross"></div>
+        <div id="labels"></div>
+        <div id="doubaoLine" role="status" hidden><strong>豆包</strong><span id="words"></span></div>
+        <div id="sos" role="status"></div>
+        <div id="lower">
+          <div id="progress" hidden>
+            <strong></strong>
+            <div><i></i></div>
+          </div>
+          <div id="alert"></div>
+          <div id="hint"></div>
+        </div>
+        <div id="death" hidden>
+          <h2>已被袭击</h2>
+          <p>等待救援 · <b id="seconds">120</b> 秒后自动复活</p>
+          <div>
+            <button id="help" class="primary">发起求救</button><button id="retry">本关复活</button>
+          </div>
+          <button id="waitHelp">等待救援</button><small>仍可缓慢移动，靠近木板等待队友</small>
+        </div>
+        <div id="invite" hidden>
+          <p></p>
+          <button id="accept" class="primary">接受</button><button id="decline">拒绝</button>
+        </div>
+        <div id="keys">
+          <kbd>W A S D</kbd> 移动 <kbd>空格</kbd> 跳跃 <kbd>W ×2</kbd> 按住冲刺 <kbd>Tab</kbd> 释放鼠标
+          <kbd>V</kbd> 视角　<kbd>Enter</kbd> 聊天　<kbd>Esc</kbd> 菜单
+        </div>
+        <button id="look" hidden>点击画面控制视角</button>
+      </div>
+      <section id="talk" aria-label="全服聊天">
+        <div id="chatLog" role="log" aria-live="polite" aria-relevant="additions"></div>
+        <form id="composer" autocomplete="off" hidden>
+          <header>
+            <strong>全服聊天</strong><span id="chatCount">0 / 80</span
+            ><button id="closeChat" type="button" aria-label="关闭聊天" data-icon="close"></button>
+          </header>
+          <div id="emojis" aria-label="快捷表情"></div>
+          <div class="composeLine">
+            <input
+              id="chatInput"
+              type="text"
+              enterkeyhint="send"
+              maxlength="160"
+              aria-label="聊天内容"
+              placeholder="和大家说点什么…"
+            />
+            <button id="chatSend" type="submit" class="primary">发送</button>
+          </div>
+        </form>
+      </section>
+      <div id="touch">
+        <div id="stickArea">
+          <div id="stick"><div id="knob"></div></div>
+        </div>
+        <button id="leap"><span data-icon="leap"></span>跳跃</button>
+      </div>
+    </main>
+    <div id="tools">
+      <button id="chatKey" aria-label="聊天" title="聊天和表情 (Enter)" data-icon="chat"></button>
+      <button id="cameraKey" aria-label="切换视角" title="切换视角 (V)" data-icon="camera"></button>
+      <button id="sound" aria-label="环境音" title="环境音" data-icon="muted"></button>
+      <button id="guide" aria-label="操作指南" title="操作指南">
+        <span data-icon="book"></span><span>操作指南</span>
+      </button>
+      <button id="full" aria-label="切换横屏全屏" title="切换横屏全屏">
+        <span data-icon="expand"></span><span class="mobileOnly">横屏全屏</span>
+      </button>
+      <button id="menu" aria-label="菜单" title="菜单" data-icon="menu" hidden></button>
+    </div>
+    <div id="popup" hidden>
+      <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+        <button id="close" aria-label="关闭" data-icon="close"></button>
+        <h2 id="dialogTitle">操作指南</h2>
+        <div id="manual">
+          <dl>
+            <dt>移动与转向</dt>
+            <dd>
+              W A S D 移动，鼠标转向。按 Tab
+              释放鼠标后可点击队伍列表，也可用方向键转向。手机左手摇杆移动，右手滑动转向。
+            </dd>
+            <dt>角色与聊天</dt>
+            <dd>
+              按 V
+              或点相机切换第一、第三人称。在菜单中可修改形象和颜色。按回车或点对话图标输入文字，点表情再发送，所有关卡的玩家都能收到。
+            </dd>
+            <dt>木板上的小伙伴</dt>
+            <dd>
+              小老鼠、小奶龙和豆包都能被推开，落水后会自己爬上来。靠近红围巾豆包，她会抬头，用内置的普通话女声打招呼。开服电脑可在“豆包配音”中更换录音。
+            </dd>
+            <dt>跳跃与冲刺</dt>
+            <dd>
+              空格或右下按钮起跳。双击 W 并按住，或将摇杆拉到最远，能跳得更远。空中松开移动可缩短落点。
+            </dd>
+            <dt>单人板与缺口</dt>
+            <dd>
+              小方板只能站一人，等队友跳走再上板。转角板的缺口会落水。单人板被占用时，救援和召唤会把队友送到附近的空板。
+            </dd>
+            <dt>落水脱险</dt>
+            <dd>
+              落水后，暗黑奶龙将在 2–6
+              秒内追上你。游向木板再跳，靠近板边也能原地跳上去。沼泽会短暂减速，红裂纹木板会断。
+            </dd>
+            <dt>救援与召唤</dt>
+            <dd>
+              站在倒地队友附近的木板上，保持 3
+              秒即可救起。点击队伍中关卡落后的玩家发出召唤，接受后才扣次数。落水或倒地时也能召唤，队友会出现在最近的安全板。每个账号共
+              3 次。
+            </dd>
+            <dt>关卡存档</dt>
+            <dd>
+              到达对岸自动进下一关，登录账号可从本关起点继续。游客退出后进度清空。联机菜单不会暂停游戏。
+            </dd>
+          </dl>
+          <button id="guideVoice" hidden>豆包配音</button>
+          <button class="primary" id="got">知道了</button>
+        </div>
+        <div id="options" hidden>
+          <p>联机进行中，打开菜单时世界仍在运行。</p>
+          <label>音量<input id="volume" type="range" min="0" max="100" /></label>
+          <label>视角灵敏度<input id="sensitivity" type="range" min="20" max="190" /></label>
+          <label
+            >画面质量<select id="quality">
+              <option value="auto">自动</option>
+              <option value="high">高清</option>
+              <option value="low">流畅</option>
+            </select></label
+          >
+          <button id="resume" class="primary">继续游戏</button>
+          <button id="editLook">更换角色形象</button>
+          <button id="editVoice" hidden>豆包配音</button>
+          <button id="switchView">切换第三人称</button>
+          <button id="instructions">操作指南</button>
+          <button id="restart">重回本关起点</button>
+          <button id="leave">返回登录界面</button>
+        </div>
+        <div id="appearance" hidden>
+          <div id="showroom">
+            <canvas id="portrait" aria-label="角色动态预览"></canvas>
+            <span id="spinTip">拖动旋转 · 轻点挥手</span>
+          </div>
+          <div id="choice">
+            <div id="types">
+              <button data-model="peach">蜜桃团团</button>
+              <button data-model="diver">潜水员</button>
+            </div>
+            <div id="paletteHead">配色 <strong id="tintName"></strong></div>
+            <div id="swatches"></div>
+            <button id="applyLook" class="primary">使用此形象</button>
+          </div>
+        </div>
+        <div id="voicePanel" hidden>
+          <blockquote id="lineExample"></blockquote>
+          <p>
+            游戏内置普通话合成女声。想替换配音时，可选择含这句台词的录音或短录屏。只有选中的音频片段会保存到开服电脑，供所有联机玩家听到。
+          </p>
+          <button id="currentVoice" type="button">试听当前配音</button>
+          <button type="button" id="chooseClip" class="fileChoice">选择录音或录屏</button>
+          <input
+            id="voiceFile"
+            type="file"
+            accept="audio/*,video/mp4,video/webm,video/quicktime,.m4a"
+            hidden
+          />
+          <p id="voiceStatus" role="status"></p>
+          <div id="trim" hidden>
+            <div id="track">
+              <canvas id="waveform" width="740" height="96"></canvas><i id="highlight"></i>
+            </div>
+            <label
+              >起点<input id="clipStart" type="range" min="0" step="0.01" /><output
+                id="fromTime"
+              ></output
+            ></label>
+            <label
+              >终点<input id="clipEnd" type="range" min="0" step="0.01" /><output id="toTime"></output
+            ></label>
+            <audio id="listen" hidden></audio>
+            <div class="voiceActions">
+              <button id="tryVoice">试听片段</button>
+              <button id="useVoice" class="primary">保存到游戏</button>
+            </div>
+          </div>
+        </div>
+        <div id="win" hidden>
+          <p>穿过十座水池，你终于听到了地面上的风声。</p>
+          <button id="again" class="primary">从第一关重玩</button
+          ><button id="exit">返回登录界面</button>
+        </div>
+      </section>
+    </div>
+    <div id="toast" hidden role="status"></div>
+    <script type="module" src="./client.js"></script>
+  </body>
+</html>

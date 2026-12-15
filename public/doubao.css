@@ -1,0 +1,118 @@
+#doubaoLine {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 13px 8px 9px;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px #0005;
+  background: #fff8ea;
+  color: #342019;
+  font-size: clamp(13px, 1.07vw, 16px);
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 1;
+}
+#doubaoLine strong {
+  color: #fff9ed;
+  background: #b1282d;
+  padding: 3px 7px;
+  font-size: 0.84em;
+  border-radius: 7px;
+  letter-spacing: 0.04em;
+}
+#doubaoLine:not(.fixedLine):after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: calc(50% - 7px);
+  border-top: 7px solid #fff8ea;
+  border-inline: 7px solid transparent;
+}
+#doubaoLine.fixedLine {
+  color: white;
+  background: #061217d6;
+  border-radius: 5px;
+}
+#voicePanel blockquote {
+  font-size: 18px;
+  letter-spacing: 1px;
+  margin: 9px 0 15px;
+  border-left: 3px solid #cf6657;
+  padding: 6px 12px;
+  color: #fff4e2;
+}
+#voicePanel .fileChoice {
+  display: flex;
+  justify-content: center;
+  padding: 13px;
+  border: 1px dashed #79b6af99;
+  border-radius: 5px;
+  background: #92dddb0c;
+  color: #b4e7e0;
+  cursor: pointer;
+}
+#voicePanel .fileChoice:hover {
+  background: #92dddb19;
+}
+#voiceStatus {
+  font-size: 13px;
+  color: #f7b67f;
+  min-height: 22px;
+  margin-bottom: 3px;
+}
+#voicePanel #track {
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #011011;
+  margin-top: 15px;
+}
+#voicePanel #waveform {
+  width: 100%;
+  height: 58px;
+  display: block;
+}
+#voicePanel #highlight {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #75d6b514;
+  box-shadow: 0 0 0 800px #05131499;
+  border-inline: 2px solid #f5a767;
+}
+#voicePanel #trim input {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 15px;
+}
+#voicePanel #trim output {
+  font-variant-numeric: tabular-nums;
+  color: #bed0cf;
+  font-size: 13px;
+  min-width: 64px;
+  text-align: right;
+}
+#voicePanel .voiceActions {
+  display: flex;
+  gap: 10px;
+}
+#voicePanel .voiceActions button {
+  font-size: 14px;
+}
+@media (max-width: 600px), (max-height: 520px) {
+  #doubaoLine {
+    padding: 5px 9px 5px 5px;
+    gap: 5px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+  #doubaoLine.fixedLine {
+    transform: translate(-50%, -150%);
+  }
+  #voicePanel #waveform {
+    height: 37px;
+  }
+}

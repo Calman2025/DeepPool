@@ -1,0 +1,9 @@
+﻿# Runtime & local saves
+data/
+node.exe
+node_modules/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

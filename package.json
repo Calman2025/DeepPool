@@ -1,0 +1,14 @@
+{
+  "name": "deep-pool",
+  "private": true,
+  "type": "module",
+  "version": "1.4.0",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js --preview",
+    "test": "node --test"
+  }
+}

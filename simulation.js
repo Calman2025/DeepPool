@@ -1,0 +1,490 @@
+import { populate, tickCompanions, companionsFrame } from './companions.js';
+import { lookOf, validLook } from './public/looks.js';
+import {
+  LEVELS,
+  STEP,
+  DECK,
+  JUMP,
+  GRAVITY,
+  moveSpeed,
+  clamp,
+  pose,
+  toLocal,
+  toWorld,
+  distance,
+  nearest,
+  surface,
+  chaseTime,
+} from './public/levels.js';
+
+export function makePool(l) {
+  return {
+    l,
+    cracks: new Map(),
+    critters: populate(l),
+    seats: new Map(),
+    hunter: { ...l.rest, mode: 'idle', target: 0, since: 0 },
+  };
+}
+export function spawn(p, n, t, point = null) {
+  Object.assign(p, {
+    n,
+    x: point?.x ?? 0,
+    z: point?.z ?? -1.38,
+    y: DECK,
+    vy: 0,
+    vx: 0,
+    vz: 0,
+    floor: point?.id ?? -1,
+    wet: false,
+    down: 0,
+    help: false,
+    slow: 0,
+    jump: 0,
+    grace: 0,
+    landing: 0,
+    step: 0,
+    input: { x: 0, z: 0, yaw: 0 },
+    inputAt: t,
+    invited: null,
+    saving: 0,
+    by: 0,
+    progress: 0,
+    done: false,
+    freeze: t + 0.25,
+    revision: (p.revision || 0) + 1,
+  });
+}
+export function startJump(p, t) {
+  p.jump = t + 0.155;
+}
+function startFall(p, pool, t, notify) {
+  p.wet = true;
+  p.y = -0.94;
+  p.vy = 0;
+  p.grace = 0;
+  notify(p, 'splash');
+}
+function moveTowards(a, b, d) {
+  return a + clamp(b - a, -d, d);
+}
+export function physics(p, pool, t, notify = () => {}) {
+  if (p.done || t < p.freeze) return;
+  const l = pool.l,
+    dt = STEP;
+  if (t - p.inputAt > 0.5) p.input.x = p.input.z = 0;
+  if (p.floor !== null) {
+    if (p.floor >= 0) {
+      const b = l.boards[p.floor];
+      const xy = toWorld(toLocal(p, pose(b, t - dt)), pose(b, t));
+      p.x = xy.x;
+      p.z = xy.z;
+    }
+    if (surface(pool, p, t) === null) {
+      p.floor = null;
+      p.grace = t + 0.095;
+    }
+  }
+  const m = Math.hypot(p.input.x, p.input.z);
+  const speed = (p.down ? 0.69 : p.wet ? 2.65 : moveSpeed(Math.min(1, m))) * (p.slow > t ? 0.45 : 1);
+  const u = m > 0.01 ? p.input.x / m : 0,
+    v = m > 0.01 ? p.input.z / m : 0;
+  const swimming = p.wet && p.y <= -0.93;
+  const takeoff = !p.down && p.jump > t && (p.floor !== null || swimming || p.grace > t);
+  if (takeoff) {
+    p.jump = 0;
+    p.grace = 0;
+    p.floor = null;
+    p.vy = swimming ? 8.46 : JUMP;
+    const force = swimming ? 4.75 : speed;
+    p.vx = u * force;
+    p.vz = v * force;
+    if (swimming && m < 0.05) {
+      // A vertical water jump near a ledge doubles as a short mantle.
+      const q = nearest(pool, p, t);
+      if (q && q.dist < 2.82) {
+        const land = pose(pool.l.boards[q.id], t + 37 * STEP);
+        p.vx = (land.x - p.x) / (38 * STEP);
+        p.vz = (land.z - p.z) / (38 * STEP);
+      } else if (p.z < 1.7) {
+        p.vz = -3;
+      }
+    }
+    notify(p, swimming ? 'wash' : 'jump');
+  } else {
+    const ground = p.floor !== null;
+    const a = (ground ? 65 : swimming ? 17 : m < 0.01 ? 13 : 11) * dt;
+    if (!p.wet || swimming || m > 0.01) {
+      const w = p.wet && !swimming ? 4.75 : speed;
+      if (!ground && !p.wet && m < 0.01) {
+        // Release braking acts along the velocity vector, so diagonal jumps keep their aim.
+        const brake = Math.max(0, 1 - a / Math.max(0.0001, Math.hypot(p.vx, p.vz)));
+        p.vx *= brake;
+        p.vz *= brake;
+      } else {
+        p.vx = moveTowards(p.vx, u * w, a);
+        p.vz = moveTowards(p.vz, v * w, a);
+      }
+    }
+  }
+  p.x = clamp(p.x + p.vx * dt, -l.half + 0.27, l.half - 0.27);
+  p.z = clamp(p.z + p.vz * dt, p.down ? 0.32 : -4.8, p.down ? l.end - 0.32 : l.end + 3);
+  if (p.down) {
+    p.y = -1.05;
+    p.vy = 0;
+    return;
+  }
+  let base = surface(pool, p, t);
+  const occupied = pool.seats.get(base);
+  if (occupied !== undefined && occupied !== p.id) {
+    if (p.y >= DECK && p.y + (p.vy - GRAVITY * dt) * dt <= DECK) notify(p, 'taken');
+    base = null;
+  }
+  if (p.floor !== null && base === null) {
+    p.floor = null;
+    p.grace = t + 0.09;
+  }
+  if (p.floor !== null) p.floor = base;
+  if (p.floor === null) {
+    const last = p.y;
+    p.vy -= GRAVITY * dt;
+    p.y += p.vy * dt;
+    const crosses = last >= DECK - 0.001 && p.y <= DECK;
+    if (base !== null && p.vy <= 0 && (crosses || p.grace > t)) {
+      if (p.wet && l.swamp) p.slow = t + 2.5;
+      if (p.vy < -2) {
+        notify(p, 'land');
+        p.landing = t;
+      }
+      p.y = DECK;
+      p.vy = 0;
+      p.wet = false;
+      p.floor = base;
+      if (m < 0.05) {
+        p.vx = 0;
+        p.vz = 0;
+      }
+      p.grace = 0;
+    } else if (!p.wet && p.y < -0.42) {
+      startFall(p, pool, t, notify);
+    } else if (p.wet && p.y < -0.94) {
+      p.y = -0.94;
+      p.vy = 0;
+    }
+  }
+  if (p.floor !== null && p.floor >= 0 && l.boards[p.floor].trap && !pool.cracks.has(p.floor)) {
+    pool.cracks.set(p.floor, t);
+    notify(p, 'crack');
+  }
+}
+function targetHunter(h, p, t, pool) {
+  h.submerged = h.mode === 'deep' || h.mode === 'dive';
+  h.target = p.id;
+  h.mode = 'chase';
+  h.since = t;
+  h.arrival = t + chaseTime(distance(h, p), pool.l.end);
+}
+function dive(h, t) {
+  h.target = 0;
+  h.mode = 'dive';
+  h.since = t;
+}
+export function updateHunters(pool, people, t, notify) {
+  // One shared predator at rest. Simultaneous swimmers have independent deadlines.
+  const main = pool.hunter;
+  if (main.target && !people.some((p) => p.id === main.target && p.wet && !p.down)) dive(main, t);
+  for (const p of people) {
+    if (!p.wet || p.down) {
+      if (p.pursuer) {
+        if (p.pursuer.target === p.id) dive(p.pursuer, t);
+        p.pursuer = null;
+      }
+      continue;
+    }
+    if (!p.pursuer) {
+      p.pursuer = main.target ? { ...main } : main;
+      targetHunter(p.pursuer, p, t, pool);
+    }
+    const h = p.pursuer;
+    const ratio = clamp(STEP / Math.max(STEP, h.arrival - t + STEP), 0, 1);
+    h.x += (p.x - h.x) * ratio;
+    h.z += (p.z - h.z) * ratio;
+    // Ignore sub-nanosecond accumulation at exact 60 Hz tick boundaries.
+    if (t + 1e-9 >= h.arrival) {
+      p.down = t;
+      p.y = -1.05;
+      p.vy = 0;
+      p.jump = 0;
+      p.help = false;
+      notify(p, 'caught');
+      dive(h, t);
+      p.pursuer = null;
+    }
+  }
+  if (main.mode === 'dive' && t - main.since > 2.35) {
+    main.mode = 'deep';
+    main.since = t;
+  } else if (main.mode === 'deep' && t - main.since > 3) {
+    const goal = {
+      x: Math.sin(t * 0.155 + pool.l.n) * (pool.l.half - 3),
+      z: pool.l.end * (0.55 + 0.34 * Math.sin(t * 0.09)),
+    };
+    const rate = Math.min(1, (0.87 * STEP) / Math.max(0.01, distance(main, goal)));
+    main.x += (goal.x - main.x) * rate;
+    main.z += (goal.z - main.z) * rate;
+  }
+}
+export class World {
+  constructor(save = () => {}, send = () => {}) {
+    this.t = 1;
+    this.players = new Map();
+    this.pools = LEVELS.map(makePool);
+    this.save = save;
+    this.send = send;
+    this.uid = 0;
+  }
+  add(user) {
+    const p = { id: ++this.uid, user, name: user.name, ...lookOf(user), uses: user.uses ?? 3 };
+    spawn(p, user.level || 1, this.t);
+    this.players.set(p.id, p);
+    return p;
+  }
+  remove(p) {
+    this.release(p);
+    this.players.delete(p.id);
+    for (const q of this.players.values()) if (q.invited?.id === p.id) q.invited = null;
+  }
+  release(p) {
+    const seats = this.pools[p.n - 1].seats;
+    if (seats.get(p.floor) === p.id) seats.delete(p.floor);
+    if (p.pursuer?.target === p.id) dive(p.pursuer, this.t);
+    p.pursuer = null;
+  }
+  message(p, type, extra = {}) {
+    this.send(p, { type, ...extra });
+  }
+  note(p, text) {
+    this.message(p, 'note', { text });
+  }
+  reset(p, n = p.n, point = null) {
+    this.release(p);
+    const pool = this.pools[n - 1];
+    if (point && pool.seats.has(point.id)) point = nearest(pool, point, this.t, true);
+    spawn(p, n, this.t, point);
+    if (pool.l.boards[p.floor]?.solo) pool.seats.set(p.floor, p.id);
+    this.save(p);
+  }
+  command(p, msg) {
+    const t = this.t;
+    switch (msg.type) {
+      case 'input': {
+        const real = (x) => (Number.isFinite(x) ? x : 0);
+        p.inputAt = t;
+        p.input = {
+          x: clamp(real(msg.x), -1, 1),
+          z: clamp(real(msg.z), -1, 1),
+          yaw: real(msg.yaw) % 6.2831853,
+        };
+        if (msg.jump) startJump(p, t);
+        break;
+      }
+      case 'appearance':
+        if (!validLook(msg)) break;
+        Object.assign(p, lookOf(msg));
+        this.save(p);
+        this.message(p, 'appearance', { ...lookOf(p), guest: !!p.user.guest });
+        break;
+      case 'chat': {
+        if (typeof msg.text !== 'string' || t - (p.lastChat ?? -1) < 0.6) break;
+        const text = Array.from(
+          msg.text
+            .normalize('NFC')
+            .replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069\u200b\ufeff]/gu, ' ')
+            .trim(),
+        )
+          .slice(0, 80)
+          .join('');
+        if (!/[^\s\p{Cf}]/u.test(text)) break;
+        p.lastChat = t;
+        if (/\p{Extended_Pictographic}/u.test(text)) p.wave = t;
+        for (const q of this.players.values())
+          this.message(q, 'chat', { id: p.id, name: p.name, n: p.n, text, t });
+        break;
+      }
+      case 'restart':
+        if (!p.done) this.reset(p);
+        break;
+      case 'replay':
+        if (p.done) this.reset(p, 1);
+        break;
+      case 'help':
+        if (!p.down || p.help) break;
+        p.help = true;
+        for (const q of this.players.values()) this.message(q, 'sos', { name: p.name, n: p.n });
+        break;
+      case 'invite': {
+        const q = this.players.get(msg.id);
+        if (!q || q.n >= p.n || p.uses < 1 || p.done) {
+          this.note(p, '只能召唤关卡落后的队友，请检查剩余次数。');
+          break;
+        }
+        if (q.invited) {
+          this.note(p, '对方正在处理其他召唤。');
+          break;
+        }
+        q.invited = { id: p.id, until: t + 20 };
+        this.note(p, '已发出召唤，等待对方回应。');
+        break;
+      }
+      case 'answer': {
+        const inv = p.invited;
+        p.invited = null;
+        if (!inv || inv.until < t) break;
+        const q = this.players.get(inv.id);
+        if (!q) break;
+        if (!msg.yes) {
+          this.note(q, p.name + ' 拒绝了召唤，未消耗次数。');
+          break;
+        }
+        if (q.n <= p.n || !q.uses || q.done) {
+          this.note(p, '召唤已失效。');
+          this.note(q, '召唤已失效，没有消耗次数。');
+          break;
+        }
+        let point = { id: q.floor, x: q.x, z: q.z };
+        const pool = this.pools[q.n - 1];
+        if (
+          q.floor === null ||
+          (q.floor >= 0 && (pool.cracks.has(q.floor) || pool.l.boards[q.floor].solo))
+        )
+          point = nearest(pool, q, t, true);
+        q.uses--;
+        this.save(q);
+        this.reset(p, q.n, point);
+        this.note(q, p.name + ' 接受了召唤。');
+        this.note(p, '已到达 ' + q.name + ' 身边。');
+        break;
+      }
+    }
+  }
+  tick() {
+    const t = (this.t += STEP);
+    const groups = this.pools.map(() => []);
+    const sound = (p, fx) =>
+      fx === 'taken'
+        ? this.note(p, '这块单人板已有人，试试旁边的落点。')
+        : this.message(p, 'fx', { fx });
+    // Reserve single-person boards on the server before deciding any landings.
+    for (const pool of this.pools) pool.seats.clear();
+    for (const p of this.players.values()) {
+      const pool = this.pools[p.n - 1];
+      if (pool.l.boards[p.floor]?.solo) pool.seats.set(p.floor, p.id);
+    }
+    for (const p of this.players.values()) {
+      p.saving = 0;
+      p.by = 0;
+      if (p.invited && p.invited.until < t) {
+        const from = this.players.get(p.invited.id);
+        if (from) this.note(from, '召唤超时，未消耗次数。');
+        p.invited = null;
+      }
+      if (p.down && t - p.down >= 120) {
+        this.reset(p);
+        this.note(p, '等待救援超时，已回到本关起点。');
+      }
+      const pool = this.pools[p.n - 1];
+      const previous = p.floor;
+      physics(p, pool, t, sound);
+      if (previous !== p.floor && pool.seats.get(previous) === p.id) pool.seats.delete(previous);
+      if (pool.l.boards[p.floor]?.solo) pool.seats.set(p.floor, p.id);
+      if (!p.done && p.floor === -2) {
+        if (p.n < 10) {
+          this.reset(p, p.n + 1);
+          sound(p, 'next');
+        } else {
+          p.done = true;
+          p.vx = p.vz = 0;
+          this.save(p);
+          sound(p, 'win');
+        }
+      }
+      groups[p.n - 1].push(p);
+    }
+    for (let i = 0; i < this.pools.length; i++) {
+      const pool = this.pools[i],
+        group = groups[i];
+      for (const [id, start] of pool.cracks) if (t - start >= 6.1) pool.cracks.delete(id);
+      tickCompanions(pool, group, t);
+      updateHunters(pool, group, t, sound);
+      for (const p of group) {
+        if (!p.down) continue;
+        let best = 3.65;
+        for (const q of group) {
+          if (q.floor === null || q.floor < 0 || q.down || q.done || q.saving) continue;
+          const d = distance(p, q);
+          if (d < best) {
+            best = d;
+            p.by = q.id;
+          }
+        }
+        if (!p.by) {
+          p.progress = 0;
+          continue;
+        }
+        const q = this.players.get(p.by);
+        q.saving = p.id;
+        if (p.lastRescuer !== q.id) p.progress = 0;
+        p.lastRescuer = q.id;
+        p.progress += STEP;
+        if (p.progress >= 3 - 1e-7) {
+          this.reset(p, p.n, nearest(pool, p, t, true));
+          this.note(p, q.name + ' 救起了你。');
+          this.note(q, '已救起 ' + p.name);
+          sound(p, 'saved');
+          sound(q, 'saved');
+          q.saving = 0;
+        }
+      }
+    }
+  }
+  snapshot(p) {
+    const pool = this.pools[p.n - 1],
+      h = p.pursuer || pool.hunter;
+    const roster = Array.from(this.players.values(), (q) => {
+      const info = { id: q.id, name: q.name, n: q.n, help: q.help, down: q.down, done: q.done };
+      if (q.n === p.n)
+        Object.assign(info, {
+          x: q.x,
+          y: q.y,
+          z: q.z,
+          ...lookOf(q),
+          wave: q.wave || 0,
+          landing: q.landing,
+          yaw: q.input.yaw,
+          wet: q.wet,
+          floor: q.floor,
+          by: q.by,
+          progress: q.progress,
+          saving: q.saving,
+          vx: q.vx,
+          vy: q.vy,
+          vz: q.vz,
+          pace: Math.hypot(q.vx, q.vz),
+        });
+      return info;
+    });
+    return {
+      type: 'frame',
+      t: this.t,
+      id: p.id,
+      revision: p.revision,
+      uses: p.uses,
+      slow: p.slow,
+      roster,
+      critters: companionsFrame(pool),
+      cracks: [...pool.cracks],
+      hunter: h,
+      invite: p.invited,
+    };
+  }
+}
