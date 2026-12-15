@@ -52,6 +52,12 @@ test(
         '/greeting.js',
         '/recording.js',
         '/sound/doubao-female.mp3',
+        '/sound/mouse.mp3',
+        '/sound/baby.mp3',
+        '/exit.js',
+        '/jump.js',
+        '/motion.js',
+        '/hunter.js',
         '/looks.js',
         '/portrait.js',
         '/social.css',
@@ -97,12 +103,21 @@ test(
       const audioFixture = new Float32Array(44100);
       audioFixture.fill(0.1, 100, 200);
       const part = sliceWave(
-        { getChannelData: () => audioFixture, numberOfChannels: 1, length: 44100, sampleRate: 44100 },
+        {
+          getChannelData: () => audioFixture,
+          numberOfChannels: 1,
+          length: 44100,
+          sampleRate: 44100,
+        },
         0,
         0.8,
       );
       const post = (body, origin = base) =>
-        fetch(pathVoice, { method: 'POST', body, headers: { origin, 'Content-Type': 'audio/wav' } });
+        fetch(pathVoice, {
+          method: 'POST',
+          body,
+          headers: { origin, 'Content-Type': 'audio/wav' },
+        });
       assert.equal((await post(part, 'https://example.org')).status, 403);
       assert.equal((await post(new Uint8Array(260))).status, 422);
       assert.equal((await post(part)).status, 201);

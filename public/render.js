@@ -1,7 +1,8 @@
 import * as T from './assets/three.js';
-import { DECK, pose, LEVELS, clamp } from './levels.js';
+import { DECK, pose, LEVELS, clamp, toLocal, toWorld } from './levels.js';
 import { gradient, room, raft, V } from './geometry.js';
-import { nailong } from './entities.js';
+import { doorOpen, DOOR } from './exit.js';
+import { hunter } from './hunter.js';
 import { avatar, companion } from './characters.js';
 import { surfaces, waterNormals } from './materials.js';
 
@@ -76,7 +77,27 @@ export class PoolView {
     const { solid, water, uniforms } = surfaces(l, this.atlas, this.noise, this.target.texture);
     this.uniforms = uniforms;
     this.solid = solid;
-    this.dust = room(root, l, solid, this.glow);
+    const { dust, doors } = room(root, l, solid, this.glow);
+    this.dust = dust;
+    this.doors = doors;
+    this.open = 0;
+    this.landingMark = new T.Mesh(
+      new T.PlaneGeometry(0.69, 0.69).rotateX(-Math.PI / 2),
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `varying vec2 v; void main(){ v=uv*2.-1.;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+        fragmentShader: `varying vec2 v; void main(){
+          float r=length(v), d=abs(r-.72);
+          float ring=1.-smoothstep(.045,.074,d);
+          float dotMark=1.-smoothstep(.104,.135,r);
+          float glow=exp(-11.*d);
+          gl_FragColor=vec4(vec3(.20,.97,.87)+vec3(.58,.2,.2)*dotMark,
+            max(.52*glow, max(ring, dotMark))); }`,
+      }),
+    );
+    root.add(this.landingMark);
     this.water = new T.Mesh(
       new T.PlaneGeometry(l.half * 2, l.end + 0.4, 80, Math.ceil(l.end * 2.5)),
       water,
@@ -102,7 +123,7 @@ export class PoolView {
     );
     this.ao.frustumCulled = false;
     root.add(this.ao);
-    this.beast = nailong(solid);
+    this.beast = hunter(solid, l.hunterKind);
     root.add(this.beast);
     this.drop = new T.BufferGeometry();
     this.drop.setAttribute('position', new T.BufferAttribute(new Float32Array(105 * 3), 3));
@@ -165,7 +186,7 @@ export class PoolView {
       }
       model.visible = own || Math.hypot(me.x - q.x, me.z - q.z) < this.level.range;
       model.position.lerp(at, own ? 1 : lerp);
-      model.shadow.visible = model.visible && q.floor !== null;
+      model.shadow.visible = model.visible && q.floor !== null && !q.exit && !q.done;
       model.shadow.position.set(model.position.x, DECK + 0.016, model.position.z);
       if (!model.visible) continue;
       model.rotation.order = 'YXZ';
@@ -180,7 +201,7 @@ export class PoolView {
     for (const a of frame.critters || []) {
       let m = this.critters.get(a.id);
       const board = this.rafts[a.board];
-      const dry = a.state === 'push' || a.state === 'idle';
+      const dry = a.state === 'push' || a.state === 'idle' || a.state === 'crawl';
       const at = V(a.x, dry ? board.position.y : a.y, -a.z);
       if (!m) {
         m = companion(this.solid, a.kind);
@@ -208,10 +229,14 @@ export class PoolView {
       m.position.lerp(at, lerp);
       const delta = a.yaw - m.rotation.y;
       m.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * lerp;
-      const focus =
-        a.kind === 'doubao' ? clamp((4.25 - Math.hypot(me.x - a.x, me.z - a.z)) * 0.57, 0, 1) : 0;
+      const focus = clamp((4.25 - Math.hypot(me.x - a.x, me.z - a.z)) * 0.57, 0, 1);
       const acting = this.greeting?.id === a.id ? this.greeting : undefined;
-      m.animate(t + 0.04 * a.id, { ...a, since: a.since + 0.04 * a.id, interest: focus, ...acting });
+      m.animate(t + 0.04 * a.id, {
+        ...a,
+        since: a.since + 0.04 * a.id,
+        interest: focus,
+        ...acting,
+      });
       if (m.shadow.visible) m.shadow.position.set(m.position.x, at.y + 0.006, m.position.z);
       if (m.ring.visible) {
         const f = ((t - a.since) * 1.6) % 1;
@@ -253,6 +278,24 @@ export class PoolView {
     const snap = this.rev !== frame.revision;
     if (snap) this.rev = frame.revision;
     const ease = snap ? 1 : 1 - Math.exp(-dt * 26);
+    let opening = 0;
+    for (const p of frame.roster) {
+      if (p.n === me.n && p.exit) opening = Math.max(opening, doorOpen(t - p.exit.start));
+    }
+    this.open = Math.max(opening, this.open - dt * 0.9);
+    this.doors.forEach((leaf, i) => {
+      leaf.position.x = (i * 2 - 1) * (0.87 + this.open * 1.76);
+    });
+    this.landingMark.visible = !!this.aim && !me.exit;
+    if (this.landingMark.visible) {
+      // Show which spot on the plank will support the player at touchdown.
+      // Its future world coordinate may still be over open water right now.
+      const b = l.boards[this.aim.id];
+      const spot =
+        b && this.aim.at ? toWorld(toLocal(this.aim, pose(b, this.aim.at)), pose(b, t)) : this.aim;
+      this.landingMark.position.set(spot.x, DECK + 0.06, -spot.z);
+      this.landingMark.scale.setScalar(0.95 + 0.055 * Math.sin(t * 5));
+    }
     const grounded = me.floor !== null;
     this.step += dt * (grounded ? me.pace * 1.73 : 1);
     const stride = grounded ? clamp(me.pace / 5, 0, 1) * Math.sin(this.step) : 0;
@@ -264,7 +307,7 @@ export class PoolView {
       stride * 0.044 -
       dip * 0.14 +
       (me.wet ? Math.sin(t * 3.45) * 0.044 : 0);
-    cam.position.lerp(V(me.x, Math.max(0.31, eye), -me.z), ease);
+    cam.position.lerp(V(me.x, me.exit || me.done ? eye : Math.max(0.31, eye), -me.z), ease);
     cam.rotation.set(
       pitch + shake * 0.15 * Math.sin(t * 39),
       -yaw,
@@ -273,12 +316,15 @@ export class PoolView {
     );
     if (this.third) {
       // Orbit a point above the shoulder. Keep the camera inside the room.
-      const tilt = clamp(pitch - 0.19, -1.28, -0.03),
-        back = Math.cos(tilt) * 3.04;
+      const stairs = me.exit ? clamp((t - me.exit.start) / 1.2, 0, 1) : me.done ? 1 : 0;
+      const boom = 3.04 - stairs * 0.65;
+      const tilt = clamp(pitch - 0.19 + stairs * 0.12, -1.28, -0.03),
+        back = Math.cos(tilt) * boom;
       const x = clamp(me.x - Math.sin(yaw) * back, -l.half + 0.33, l.half - 0.33);
-      const z = clamp(-me.z + Math.cos(yaw) * back, -l.end - 3.65, 5.35);
+      const through = (me.exit && t - me.exit.start > 0.9) || me.done;
+      const z = clamp(-me.z + Math.cos(yaw) * back, -l.end - DOOR + (through ? -10 : 0.62), 5.35);
       const base = me.y + (me.wet ? 1.54 : 1.33);
-      cam.position.set(x, Math.max(0.89, base - Math.sin(tilt) * 3.04) - dip * 0.08, z);
+      cam.position.set(x, Math.max(0.89 - stairs * 3, base - Math.sin(tilt) * boom) - dip * 0.08, z);
       cam.rotation.set(
         tilt + shake * 0.06 * Math.sin(t * 39),
         -yaw,

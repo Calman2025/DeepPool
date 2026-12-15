@@ -17,22 +17,14 @@ export function random(seed) {
 }
 const styles = [
   // Name, water, lights, wood tint, fog, visibility, clue
-  [
-    '废弃泳馆',
-    0x0a535b,
-    0x9df5fc,
-    0xffdfbf,
-    0x204047,
-    66,
-    '看准下一块板再起跳。小方板一次只能站一人。',
-  ],
+  ['废弃泳馆', 0x0a535b, 0x9df5fc, 0xffdfbf, 0x204047, 66, '朝木板移动，看见青色落点圈就能跳。'],
   ['排水暗渠', 0x143e68, 0x97beff, 0xe9ebff, 0x1b324c, 59, '木板的间距变大了，留意起跳的位置。'],
   ['锈蚀泵房', 0x4e281a, 0xffb56f, 0xf6b483, 0x45271e, 52, '有些木板会横移，落地后会带着你一起移动。'],
   ['冷凝井', 0x154453, 0xb8edff, 0xb8d6ed, 0x1f3947, 46, '长木板会转动，尽量落在靠近中心的位置。'],
   ['沉船仓', 0x203f37, 0xffd99b, 0xd9bc8c, 0x233831, 39, '有红色裂纹的木板会断裂，踩上后迅速跳开。'],
   ['泥沼池', 0x37451a, 0xd4e586, 0xc6d486, 0x30381b, 35, '泥沼会拖慢脚步，上板后等淤泥消退再跳。'],
   ['毒雾温室', 0x0a3724, 0x8ae6bf, 0xb4caa6, 0x0c291f, 29, '在雾里找稳固的落脚点，避开沼泽和裂板。'],
-  ['血色蓄水厅', 0x500e17, 0xff8870, 0xe7aca4, 0x2c1016, 23, '开始冲刺后再跳，注意正在旋转的木板。'],
+  ['血色蓄水厅', 0x500e17, 0xff8870, 0xe7aca4, 0x2c1016, 23, '看准青色落点圈，注意正在旋转的木板。'],
   [
     '断电深井',
     0x10182e,
@@ -316,9 +308,12 @@ export const LEVELS = styles.map(([name, water, light, wood, fog, range, hint], 
         rest = { x, z };
       }
     }
+  const hunterKind = n < 6 ? 'dragon' : n % 2 ? 'doubao' : 'mouse';
   return {
     n,
     name,
+    hunterKind,
+    hunterName: { dragon: '暗黑奶龙', mouse: '暗影鼠', doubao: '暗影豆包' }[hunterKind],
     water,
     light,
     wood,
@@ -407,6 +402,3 @@ export function nearest(pool, p, t, stableOnly = false) {
 }
 // The timer starts at water entry. Moving after that never extends it.
 export const chaseTime = (d, end) => 2 + 4 * clamp(d / end, 0, 1);
-export function moveSpeed(power) {
-  return power <= 0.75 ? (RUN * power) / 0.75 : RUN + ((SPRINT - RUN) * (power - 0.75)) / 0.25;
-}

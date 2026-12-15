@@ -1,3 +1,4 @@
+import { CRAWL_TIME, CROUCH } from './public/motion.js';
 import { STEP, DECK, pose, contains, toWorld, toLocal, clamp, distance } from './public/levels.js';
 
 // Board-local anchors keep feet planted even on rotating platforms. Animals
@@ -54,6 +55,51 @@ function steer(a, dir) {
   const angle = Math.atan2(dir.x, -dir.z);
   a.yaw += Math.atan2(Math.sin(angle - a.yaw), Math.cos(angle - a.yaw)) * 0.19;
 }
+// Plan and validate the full segment in board coordinates, including cutouts.
+// A changing world pose cannot pull a crawling animal off a spinning plank.
+function choosePath(a, b, t) {
+  const start = a.feet;
+  let best = 0,
+    end;
+  const angle = 2.4 * (a.id + t);
+  for (let i = 0; i < 12; i++) {
+    const theta = angle + (i * Math.PI) / 6;
+    for (let k = 1; k <= 14; k++) {
+      const at = {
+        x: start.x + Math.sin(theta) * 0.05 * k,
+        z: start.z + Math.cos(theta) * 0.05 * k,
+      };
+      if (!roomToStand(b, at)) break;
+      if (k > best) {
+        best = k;
+        end = at;
+      }
+    }
+    if (best === 14) break;
+  }
+  if (best >= 3) {
+    a.path = { start, end };
+    change(a, 'crawl', t);
+  }
+  a.nextMove = t + CRAWL_TIME + 4.2 + 2.9 * (1 + Math.sin(t + a.id));
+}
+function crawl(a, b, q, t) {
+  const { start, end } = a.path;
+  const age = t - a.since;
+  const progress = clamp((age - CROUCH) / (CRAWL_TIME - 2 * CROUCH), 0, 1);
+  const point = {
+    x: start.x + (end.x - start.x) * progress,
+    z: start.z + (end.z - start.z) * progress,
+  };
+  const goal = toWorld(end, q),
+    origin = toWorld(start, q);
+  steer(a, { x: goal.x - origin.x, z: goal.z - origin.z });
+  if (contains(b, point)) {
+    a.feet = point;
+    Object.assign(a, toWorld(point, q));
+  }
+  if (age >= CRAWL_TIME) change(a, 'idle', t);
+}
 function onBoard(a, b, q, people, t) {
   Object.assign(a, toWorld(a.feet, q));
   let pushed = false;
@@ -77,33 +123,50 @@ function onBoard(a, b, q, people, t) {
     a.x += a.vx * step;
     a.z += a.vz * step;
     steer(a, { x: -a.vx, z: -a.vz });
+    if (a.state !== 'push') p.kick = t;
     a.touched = t;
+    a.nextMove = t + 7.5;
     change(a, 'push', t);
     pushed = true;
     break;
   }
+  // Only a player's contact can impart this brief slide, even mid-crawl.
+  if (!pushed && a.state === 'push' && t - a.touched <= 0.26) {
+    a.vx *= 0.96;
+    a.vz *= 0.96;
+    a.x += a.vx * STEP;
+    a.z += a.vz * STEP;
+    pushed = true;
+  }
   if (!pushed) {
-    if (t - (a.touched ?? -1) > 0.34) change(a, 'idle', t);
-    if (a.state === 'idle') {
-      if (a.kind === 'doubao') {
-        // A shared head turn, independent of each listener's audio cooldown.
-        let target = null,
-          near = 4.2;
-        for (const p of people) {
-          const d = distance(p, a);
-          if (!p.done && !p.down && d > 0.17 && d < near) {
-            target = p;
-            near = d;
-          }
-        }
-        if (target) {
-          steer(a, { x: target.x - a.x, z: target.z - a.z });
-          return;
-        }
-      }
-      const heading = q.a - b.a + Math.atan2(-b.x, b.z);
-      steer(a, { x: Math.sin(heading), z: -Math.cos(heading) });
+    if (a.state === 'push' && t - a.touched > 0.34) change(a, 'idle', t);
+    if (a.state === 'push') return;
+    if (!people.length && a.state === 'idle') {
+      a.nextMove = undefined;
+      return;
     }
+    a.nextMove ??= t + 3.3 + ((a.id * 2.76 + b.id * 0.71) % 6);
+    if (a.state === 'idle' && people.length && t >= a.nextMove) choosePath(a, b, t);
+    if (a.state === 'crawl') {
+      crawl(a, b, q, t);
+      return;
+    }
+    let target = null,
+      near = 4.2;
+    for (const p of people) {
+      const d = distance(p, a);
+      if (!p.done && !p.down && d > 0.17 && d < near) {
+        target = p;
+        near = d;
+      }
+    }
+    const heading = q.a - b.a + Math.atan2(-b.x, b.z);
+    steer(
+      a,
+      target
+        ? { x: target.x - a.x, z: target.z - a.z }
+        : { x: Math.sin(heading), z: -Math.cos(heading) },
+    );
     return;
   }
   a.feet = toLocal(a, q);
@@ -182,6 +245,7 @@ function recover(a, b, q, t) {
     a.feet = inside;
     a.y = DECK;
     a.vx = a.vz = 0;
+    a.nextMove = t + 5;
     change(a, 'idle', t);
   }
 }
@@ -189,7 +253,7 @@ export function tickCompanions(pool, people, t) {
   for (const a of pool.critters) {
     const b = pool.l.boards[a.board],
       q = pose(b, t);
-    if (a.state === 'idle' || a.state === 'push') onBoard(a, b, q, people, t);
+    if (a.state === 'idle' || a.state === 'push' || a.state === 'crawl') onBoard(a, b, q, people, t);
     else recover(a, b, q, t);
   }
 }

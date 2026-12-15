@@ -1,3 +1,5 @@
+import { stickDirection, planJump, WATER_LINE } from './jump.js';
+import { exitFade, exitPose, DOOR } from './exit.js';
 import { LINE, Greetings } from './greeting.js';
 import { RecordingEditor, isHost } from './recording.js';
 import { Portrait } from './portrait.js';
@@ -64,8 +66,8 @@ let mode = 'login',
 let yaw = 0,
   pitch = -0.265,
   jump = false,
-  sprint = false,
-  lastW = -500,
+  titleTimer,
+  fadeStart = -Infinity,
   stickX = 0,
   stickY = 0,
   stickId,
@@ -83,7 +85,7 @@ let timer,
 const keys = new Set(),
   audio = new Soundscape();
 const greetings = new Greetings(audio);
-$('words').textContent = $('lineExample').textContent = LINE;
+$('lineExample').textContent = LINE;
 const recorder = new RecordingEditor(() => {
   if (!playing) audio.reloadVoice();
   dialog('');
@@ -186,7 +188,6 @@ function chat(open, refocus = false) {
   if (open) {
     unlock();
     resetInput();
-    lastW = -500;
     fitChat();
     $('chatInput').focus({ preventScroll: true });
     $('chatLog').scrollTop = $('chatLog').scrollHeight;
@@ -343,6 +344,10 @@ function leave(reason = '') {
   greetings.reset();
   recorder.close();
   $('doubaoLine').hidden = true;
+  hideTitle();
+  fadeStart = -Infinity;
+  $('blackout').style.opacity = 0;
+  $('play').classList.remove('descending');
   preview?.stop();
   chat(false);
   recent.clear();
@@ -448,9 +453,16 @@ $('guest').onclick = () => join('guest');
 function unlock() {
   if (document.pointerLockElement) document.exitPointerLock();
 }
+let firstLockedMotion = false;
+document.addEventListener('pointerlockchange', () => {
+  firstLockedMotion = !!document.pointerLockElement;
+  dragId = null;
+});
 function lock() {
-  if (!touch && playing && !chatting && !modal && !me?.down && !frame?.invite) {
+  if (document.pointerLockElement) return;
+  if (!touch && playing && !chatting && !modal && !me?.down && !me?.exit && !frame?.invite) {
     try {
+      firstLockedMotion = true;
       $('scene')
         .requestPointerLock?.()
         ?.catch(() => {});
@@ -565,17 +577,17 @@ function pointer(e) {
 function resetInput() {
   keys.clear();
   stickX = stickY = 0;
-  sprint = jump = false;
+  jump = false;
   stickId = dragId = null;
   stick.style.transform = $('knob').style.transform = '';
-  $('stick').classList.remove('fast');
+  $('stick').classList.remove('moving');
   if (playing) input();
 }
-function input() {
+function direction() {
   let x = +keys.has('KeyD') - +keys.has('KeyA'),
     z = +keys.has('KeyW') - +keys.has('KeyS');
   if (x || z) {
-    const value = (sprint && z > 0 ? 1 : 0.75) / Math.hypot(x, z);
+    const value = 1 / Math.hypot(x, z);
     x *= value;
     z *= value;
   } else {
@@ -584,7 +596,11 @@ function input() {
   }
   const s = Math.sin(yaw),
     c = Math.cos(yaw);
-  send({ type: 'input', x: x * c + z * s, z: z * c - x * s, yaw, jump });
+  return { x: x * c + z * s, z: z * c - x * s };
+}
+function input() {
+  if (me?.exit) return;
+  send({ type: 'input', ...direction(), yaw, jump });
   jump = false;
   stamp = performance.now();
 }
@@ -600,7 +616,12 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (me?.exit) return;
   if (e.code === 'Escape') {
+    if (!$('stageTitle').hidden && !modal) {
+      hideTitle();
+      return;
+    }
     if (modal) closePanel();
     else if (playing) dialog('options');
     return;
@@ -636,17 +657,12 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === 'KeyW') {
-    sprint = performance.now() - lastW < 304;
-    lastW = performance.now();
-  }
   if (e.code === 'Space') jump = true;
   input();
 });
 window.addEventListener('keyup', (e) => {
   if (!keys.has(e.code)) return;
   keys.delete(e.code);
-  if (e.code === 'KeyW') sprint = false;
   if (playing) input();
 });
 window.addEventListener('blur', resetInput);
@@ -656,30 +672,44 @@ function turn(dx, dy, isTouch) {
   pitch = clamp(pitch - dy * speed, -1.32, 1.12);
 }
 document.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement === $('scene') && !modal && !chatting)
-    turn(e.movementX, e.movementY, false);
+  if (document.pointerLockElement !== $('scene') || modal || chatting || me?.exit) return;
+  // Some browsers dispatch a synthetic jump to the cursor origin on capture.
+  if (firstLockedMotion) {
+    firstLockedMotion = false;
+    if (Math.hypot(e.movementX, e.movementY) > 90) return;
+  }
+  turn(e.movementX, e.movementY, false);
 });
 $('scene').onpointerdown = (e) => {
-  if (!playing || modal) return;
+  if (!playing || modal || me?.exit) return;
   if (chatting) {
     chat(false, true);
     return;
   }
-  if (e.pointerType === 'mouse') lock();
+  if (e.pointerType === 'mouse') {
+    hideTitle();
+    lock();
+  }
   const pt = pointer(e);
   px = pt.x;
   py = pt.y;
   dragId = e.pointerId;
-  if (!document.pointerLockElement) $('scene').setPointerCapture(e.pointerId);
+  if (e.pointerType !== 'mouse' && !document.pointerLockElement)
+    $('scene').setPointerCapture(e.pointerId);
 };
 $('scene').onpointermove = (e) => {
-  if (dragId !== e.pointerId || document.pointerLockElement || modal) return;
+  if (dragId !== e.pointerId || document.pointerLockElement || modal || me?.exit) return;
+  if (e.pointerType === 'mouse' && !(e.buttons & 1)) return;
   const pt = pointer(e);
   turn(pt.x - px, pt.y - py, e.pointerType !== 'mouse');
   px = pt.x;
   py = pt.y;
 };
-$('scene').onpointerup = $('scene').onpointercancel = () => (dragId = null);
+function endLook(e) {
+  if (e.pointerId === dragId) dragId = null;
+}
+window.addEventListener('pointerup', endLook);
+window.addEventListener('pointercancel', endLook);
 const stick = $('stick'),
   zone = $('stickArea');
 let cx, cy, rad;
@@ -688,18 +718,16 @@ function stickMove(e) {
   const pt = pointer(e),
     x = pt.x - cx,
     y = pt.y - cy,
-    len = Math.hypot(x, y),
-    a = Math.min(1, len / rad);
-  const strength =
-    a < 0.09 ? 0 : a < 0.63 ? ((a - 0.09) / 0.54) * 0.75 : 0.75 + (0.25 * (a - 0.63)) / 0.37;
-  stickX = (x / Math.max(len, 1)) * strength;
-  stickY = (-y / Math.max(len, 1)) * strength;
-  const k = (rad * 0.68) / Math.max(rad, len);
-  $('knob').style.transform = 'translate(' + x * k + 'px,' + y * k + 'px)';
-  stick.classList.toggle('fast', a > 0.89);
+    move = stickDirection(x, -y, rad, stickX, stickY);
+  const started = !!(stickX || stickY) !== !!(move.x || move.z);
+  stickX = move.x;
+  stickY = move.z;
+  $('knob').style.transform = 'translate(' + stickX * rad * 0.59 + 'px,' + -stickY * rad * 0.59 + 'px)';
+  stick.classList.toggle('moving', !!(stickX || stickY));
+  if (started || performance.now() - stamp > 32) input();
 }
 zone.onpointerdown = (e) => {
-  if (stickId != null || chatting) return;
+  if (stickId != null || chatting || me?.exit) return;
   const b = stick.getBoundingClientRect(),
     pt = pointer(e);
   const center = pointer({ clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 });
@@ -714,24 +742,43 @@ zone.onpointerdown = (e) => {
   stickId = e.pointerId;
   zone.setPointerCapture(stickId);
   stickMove(e);
-  input();
 };
 zone.onpointermove = stickMove;
-zone.onpointercancel = zone.onpointerup = (e) => {
-  if (e.pointerId === stickId) {
-    stickId = null;
-    stickX = stickY = 0;
-    stick.style.transform = $('knob').style.transform = '';
-    stick.classList.remove('fast');
-    input();
-  }
-};
+zone.onlostpointercapture =
+  zone.onpointercancel =
+  zone.onpointerup =
+    (e) => {
+      if (e.pointerId === stickId) {
+        stickId = null;
+        stickX = stickY = 0;
+        stick.style.transform = $('knob').style.transform = '';
+        stick.classList.remove('moving');
+        input();
+      }
+    };
 $('leap').onpointerdown = (e) => {
   if (chatting) return;
   e.preventDefault();
   jump = true;
   input();
 };
+function hideTitle() {
+  clearTimeout(titleTimer);
+  $('stageTitle').hidden = true;
+}
+function showTitle(level) {
+  hideTitle();
+  unlock();
+  $('stageNumber').textContent = '第' + '一二三四五六七八九十'[level.n - 1] + '关';
+  $('stageName').textContent = level.name;
+  $('stageTitle').hidden = false;
+  titleTimer = setTimeout(hideTitle, 3000);
+}
+$('skipTitle').onclick = () => {
+  hideTitle();
+  $('scene').focus({ preventScroll: true });
+};
+
 function roster() {
   const key = JSON.stringify([
     frame.uses,
@@ -794,10 +841,21 @@ function roster() {
 function snapshot(data) {
   const initial = !frame,
     wasDown = !!me?.down;
-  const prev = frame?.critters;
+  const prev = frame?.critters,
+    wasExiting = !!me?.exit;
+  const previousLevel = me?.n;
   frame = data;
   me = frame.roster.find((q) => q.id === data.id);
   received = performance.now();
+  if (me.exit && !wasExiting) {
+    hideTitle();
+    if (chatting) chat(false);
+    if (modal) dialog('');
+    resetInput();
+    view.exitPitch = pitch;
+  }
+  $('play').classList.toggle('descending', !!me.exit);
+  if (wasExiting && !me.exit) fadeStart = received;
   if (rev === frame.revision && prev) audio.companions(frame.critters, prev, me, yaw);
   if (rev !== frame.revision) {
     rev = frame.revision;
@@ -807,6 +865,7 @@ function snapshot(data) {
     resetInput();
     $('level').textContent = pad(me.n);
     $('location').textContent = LEVELS[me.n - 1].name;
+    if (initial || me.n !== previousLevel || me.floor === -1) showTitle(LEVELS[me.n - 1]);
   }
   if (!wasDown && me.down) {
     if (chatting) chat(false);
@@ -852,9 +911,10 @@ function snapshot(data) {
 }
 function hud(now, t) {
   const l = LEVELS[me.n - 1],
-    left = Math.max(0, l.end - me.z);
+    left = Math.hypot(me.x, l.end + DOOR - me.z);
   $('meters').textContent = '出口 ' + Math.ceil(left) + ' m';
-  const off = Math.atan2(Math.sin(-yaw), Math.cos(-yaw));
+  const heading = Math.atan2(-me.x, l.end + DOOR - me.z) - yaw;
+  const off = Math.atan2(Math.sin(heading), Math.cos(heading));
   $('direction').style.left = 48 + clamp(off / 1.22, -1, 1) * 45 + '%';
   $('look').hidden =
     touch ||
@@ -870,11 +930,11 @@ function hud(now, t) {
     hint = '';
   if (!me.down) {
     if (me.wet) {
-      warning = '落水 · 奶龙正在靠近';
+      warning = '落水 · ' + l.hunterName + '正在靠近';
       hint = '靠近木板，起跳脱险';
     } else if (crack) warning = '木板断裂，快跳！';
     else if (frame.slow > t) warning = '淤泥减速 · ' + (frame.slow - t).toFixed(1) + ' 秒';
-    else if (sprint || Math.hypot(stickX, stickY) > 0.91) warning = '冲刺';
+    if (me.floor === -2) hint = '走到中央的发光门前，沿楼梯下行';
     if (l.boards[me.floor]?.solo) hint = '单人板 · 仅容一人站立';
     if (!hint && now < tipTime) hint = l.hint;
   }
@@ -888,7 +948,7 @@ function hud(now, t) {
     if (q.n !== me.n) continue;
     const label = $('label' + q.id);
     if (!label) continue;
-    if (q.id === me.id && !view.third) {
+    if ((q.id === me.id && !view.third) || q.done || (q.exit && q.z > l.end + DOOR)) {
       label.hidden = true;
       continue;
     }
@@ -915,31 +975,63 @@ function tick(now) {
   raf = requestAnimationFrame(tick);
   const dt = last ? Math.min(0.12, (now - last) / 1000) : 0.016;
   last = now;
-  const t = frame.t + Math.min(0.125, (now - received) * 0.001);
+  const t = frame.t + clamp((now - received) * 0.001, 0, 0.125);
   yaw += dt * 1.98 * (keys.has('ArrowRight') - keys.has('ArrowLeft'));
   pitch = clamp(pitch + dt * 1.55 * (keys.has('ArrowUp') - keys.has('ArrowDown')), -1.32, 1.12);
   if (now - stamp > 36) input();
   // Render between 20 Hz snapshots without extending movement during a stalled link.
   const lead = clamp(t - frame.t, 0, 0.051);
   const eye = { ...me, x: me.x + me.vx * lead, z: me.z + me.vz * lead, y: me.y + me.vy * lead };
+  if (me.exit) {
+    const age = t - me.exit.start;
+    Object.assign(eye, exitPose(me.exit, LEVELS[me.n - 1], t));
+    yaw = eye.yaw;
+    const f = clamp(age / 0.92, 0, 1);
+    pitch = view.exitPitch + (-0.48 - view.exitPitch) * f * f * (3 - 2 * f);
+    $('blackout').style.opacity = exitFade(age);
+  } else {
+    $('blackout').style.opacity = clamp(1 - (now - fadeStart) / 720, 0, 1);
+  }
+  view.aim = me.target;
+  if (!me.exit && !me.down && !me.done && (me.floor !== null || (me.wet && me.y <= WATER_LINE))) {
+    const l = LEVELS[me.n - 1],
+      seats = new Map();
+    for (const q of frame.roster) {
+      if (q.id !== me.id && q.n === me.n && l.boards[q.floor]?.solo) seats.set(q.floor, q.id);
+    }
+    const pool = { l, cracks: new Map(frame.cracks), seats };
+    view.aim = planJump(pool, { ...eye, slow: frame.slow }, direction(), t).target;
+  }
   view.greeting = greetings.update(frame, eye, t, yaw);
   view.draw(frame, eye, dt, t, yaw, pitch);
   const quote = $('doubaoLine');
   quote.hidden = !view.greeting;
   if (view.greeting) {
+    const { name, line, kind } = view.greeting;
+    if (quote.dataset.kind !== kind) {
+      quote.dataset.kind = kind;
+      quote.querySelector('strong').textContent = name;
+      $('words').textContent = line;
+    }
     const speaker = view.critters?.get(view.greeting.id);
     const pt =
       speaker && view.project(speaker.position.x, speaker.position.y + 0.92, -speaker.position.z);
-    const margin = Math.max(113, view.width * 0.15);
+    const margin = quote.offsetWidth / 2 + 9;
+    const inControls =
+      touch &&
+      pt &&
+      pt[1] > view.height * 0.54 &&
+      (pt[0] - margin < view.width * 0.26 || pt[0] + margin > view.width * 0.74);
     const fits =
       pt &&
+      !inControls &&
       pt[0] > margin &&
       pt[0] < view.width - margin &&
       pt[1] > 0.24 * view.height &&
-      pt[1] < 0.88 * view.height;
+      pt[1] < (view.height > view.width ? 0.69 : 0.8) * view.height;
     quote.classList.toggle('fixedLine', !fits);
     quote.style.left = fits ? pt[0] + 'px' : '50%';
-    quote.style.top = fits ? pt[1] + 'px' : '76%';
+    quote.style.top = fits ? pt[1] + 'px' : view.height > view.width ? '70%' : '76%';
   }
   hud(now, t);
   audio.update(me, frame.hunter, now, yaw);

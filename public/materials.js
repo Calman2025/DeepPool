@@ -54,7 +54,7 @@ vec3 textureAt(vec2 uv,float k){
   return texture2D(atlas,sampleUV).rgb;
 }
 void main(){
-  if(P.y<-.025)discard;
+  if(P.y<-.025 && P.z > -lengthZ-5.)discard;
   float k=prop.x;
   vec3 dye=prop.yzw;
   if(k>3.5 && k<4.5){gl_FragColor=vec4(haze(dye*(1.38+.07*sin(14.*clock))),1.);return;}
@@ -62,6 +62,16 @@ void main(){
   if(!gl_FrontFacing)n=-n;
   vec2 tc=UV;
   vec3 a=dye;
+  if(k < -18.5) {
+    float slit = smoothstep(.005, .012, abs(UV.x));
+    vec3 light = mix(vec3(.12,.018,.012), dye, slit);
+    gl_FragColor=vec4(haze(light*(1.1+.18*sin(clock*5.))),1.);return;
+  }
+  if(k < -17.5) {
+    float rim=smoothstep(.12,.31,dot(n,V));
+    float shade=.81+.21*dot(n,normalize(vec3(-.4,.85,.52)));
+    gl_FragColor=vec4(haze(mix(vec3(.035,.021,.064),dye*shade,rim)),1.);return;
+  }
   if(k< -12.5) {
     vec3 L=normalize(vec3(-.46,.85,.13)+V*.78);
     float key=clamp(dot(n,L)*.54+.51,0.,1.);
@@ -349,6 +359,10 @@ export function surfaces(l, atlas, noise, reflection) {
     fragmentShader: solidFrag,
     side: T.DoubleSide,
   });
-  const water = new T.ShaderMaterial({ uniforms, vertexShader: waterVert, fragmentShader: waterFrag });
+  const water = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: waterVert,
+    fragmentShader: waterFrag,
+  });
   return { uniforms, solid, water };
 }

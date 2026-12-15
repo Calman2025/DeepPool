@@ -1,3 +1,4 @@
+import { EXIT_TIME, DOOR, doorOpen, exitFade } from '../public/exit.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, spawn } from '../simulation.js';
@@ -169,8 +170,31 @@ test('exit crosses all 10 checkpoints, final screen and replay', () => {
   for (let n = 1; n <= 10; n++) {
     assert.equal(a.n, n);
     steps(w, 18);
-    Object.assign(a, { floor: -2, z: w.pools[n - 1].l.end + 0.2, y: DECK });
+    const end = w.pools[n - 1].l.end;
+    Object.assign(a, { floor: -2, x: 0, z: end + 0.2, y: DECK });
+    steps(w, 20);
+    assert.equal(a.exit, null);
+    Object.assign(a, { x: 4, z: end + DOOR - 0.9 });
+    steps(w, 20);
+    assert.equal(a.n, n);
+    assert.equal(a.exit, null);
+    Object.assign(a, { x: 0.8, z: end + DOOR - 2.2 });
     w.tick();
+    assert(a.exit);
+    assert.equal(doorOpen(0), 0);
+    steps(w, 60);
+    assert.equal(doorOpen(w.t - a.exit.start), 1);
+    assert.equal(a.y, DECK);
+    assert.equal(a.n, n);
+    command(w, a, 'input', { x: 1, z: -1, jump: true });
+    command(w, a, 'restart');
+    steps(w, 130);
+    assert(a.y < DECK && a.z > end + DOOR);
+    assert.equal(a.n, n);
+    assert.equal(exitFade(w.t - a.exit.start), 0);
+    assert.equal(exitFade(EXIT_TIME - 0.1), 1);
+    steps(w, Math.ceil(EXIT_TIME / STEP) - 190 + 1);
+    assert(!a.exit);
   }
   assert(a.done);
   assert.equal(a.n, 10);

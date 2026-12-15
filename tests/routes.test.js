@@ -1,10 +1,11 @@
+import { stickDirection } from '../public/jump.js';
+import { EXIT_TIME } from '../public/exit.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makePool, physics, spawn, startJump } from '../simulation.js';
 import {
   LEVELS,
   STEP,
-  RUN,
   SPRINT,
   pose,
   toWorld,
@@ -59,22 +60,6 @@ test('scattered paths have no isolated platforms, overlapping swept volumes, or 
   }
   console.log('boards', n);
 });
-function keysFor(d) {
-  // Choose one of the two keyboard speeds, then release W an integral number of ticks before touchdown.
-  const running = d > RUN * 0.75,
-    velocity = running ? SPRINT : RUN;
-  let best = Infinity,
-    hold = 45;
-  for (let held = 1; held <= 45; held++) {
-    let span = held * STEP * velocity;
-    for (let j = 1; j <= 45 - held; j++) span += STEP * Math.max(0, velocity - 13 * j * STEP);
-    if (Math.abs(span - d) < best) {
-      best = Math.abs(span - d);
-      hold = held;
-    }
-  }
-  return { hold, power: running ? 1 : 0.75 };
-}
 test('all physical neighbours in both directions, plus entry and exit, with keyboard and stick', () => {
   let analog = 0,
     keyboard = 0,
@@ -108,17 +93,12 @@ test('all physical neighbours in both directions, plus entry and exit, with keyb
               const p = { id: 9 };
               spawn(p, l.n, 0, { ...pos, id: from.id });
               assert.equal(surface(pool, p, time - STEP, 0), from.id);
-              const key = keysFor(d),
-                hold = kb ? key.hold : 45;
-              const power = kb
-                ? key.power
-                : speed <= RUN
-                  ? (0.75 * speed) / RUN
-                  : 0.75 + (0.25 * (speed - RUN)) / (SPRINT - RUN);
-              p.input = { x: ((end.x - start.x) / d) * power, z: ((end.z - start.z) / d) * power };
+              const u = (end.x - start.x) / d,
+                v = (end.z - start.z) / d;
+              p.input = kb ? { x: u, z: v } : stickDirection(u * 24, v * 24, 60);
               startJump(p, time);
               for (let j = 0; j < 45; j++) {
-                if (j === hold) p.input = { x: 0, z: 0 };
+                if (kb && j === 2) p.input = { x: 0, z: 0 };
                 p.inputAt = time + j * STEP;
                 physics(p, pool, p.inputAt);
               }
@@ -150,10 +130,10 @@ test('all physical neighbours in both directions, plus entry and exit, with keyb
   console.log({ analog, keyboard, maxD, miss });
 });
 
-test('W from spawn lands on the first platform and double W travels farther', () => {
+test('short and full stick deflections and W land on the same first plank', () => {
   for (const l of LEVELS) {
     const d = [];
-    for (const power of [0.75, 1]) {
+    for (const power of [0.29, 0.75, 1]) {
       const pool = makePool(l),
         p = {};
       spawn(p, l.n, 0);
@@ -164,9 +144,9 @@ test('W from spawn lands on the first platform and double W travels farther', ()
         physics(p, pool, p.inputAt);
       }
       d.push(p.z);
-      if (power === 0.75) assert.equal(p.floor, 0);
+      assert.equal(p.floor, 0);
     }
-    assert(d[1] > d[0] + 1.8);
+    assert(Math.max(...d) - Math.min(...d) < 1e-6);
   }
 });
 
@@ -194,15 +174,19 @@ test('three winding paths from login through stage 10 without resets', async () 
         const d = distance(start, dest),
           speed = d / 0.75;
         assert(speed <= SPRINT);
-        const power =
-          speed <= RUN ? (0.75 * speed) / RUN : 0.75 + (0.25 * (speed - RUN)) / (SPRINT - RUN);
-        const dx = ((dest.x - start.x) / d) * power,
-          dz = ((dest.z - start.z) / d) * power;
+        const dx = (dest.x - start.x) / d,
+          dz = (dest.z - start.z) / d;
         for (let j = 0; j < 45; j++) drive(dx, dz, j === 0);
         assert(!p.wet && !p.down);
         if (b) assert.equal(p.floor, b.id, 'lane ' + lane + ' board ' + b.id + ' level ' + l.n);
         jumps++;
       }
+      assert.equal(p.floor, -2);
+      assert.equal(p.n, l.n);
+      for (let i = 0; i < 240 && Math.abs(p.x) > 0.13; i++) drive(-Math.sign(p.x), 0);
+      for (let i = 0; i < 70 && !p.exit; i++) drive(0, 1);
+      assert(p.exit, 'door at ' + l.n);
+      for (let i = 0; i < Math.ceil(EXIT_TIME / STEP) + 1; i++) w.tick();
     }
     assert(p.done);
   }

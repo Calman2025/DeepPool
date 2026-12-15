@@ -1,8 +1,13 @@
 import { clamp } from './levels.js';
 
-export const LINE = '天啊，你胆子也太大了吧';
+export const LINE = '你的胆子真是肥嘟嘟的';
+export const LINES = {
+  doubao: { name: '豆包', line: LINE, duration: 2.48 },
+  mouse: { name: '小老鼠', line: '小妹妹 一个人呀？', duration: 2.01 },
+  baby: { name: '小奶龙', line: '我才是奶龙', duration: 1.85 },
+};
 export const RANGE = 2.85;
-const dry = (a) => a.state === 'idle' || a.state === 'push';
+const dry = (a) => ['idle', 'push', 'crawl'].includes(a.state);
 const dist = (a, p) => Math.hypot(a.x - p.x, a.z - p.z);
 const bell = (x) => Math.exp(-x * x);
 
@@ -63,7 +68,6 @@ export class Greetings {
     this.stop();
     this.near = new Set();
     this.last = new Map();
-    this.next = -1;
     this.steps = new Map();
     this.rev = undefined;
   }
@@ -76,7 +80,7 @@ export class Greetings {
       this.reset();
       this.rev = frame.revision;
     }
-    if (me.down || me.done) {
+    if (me.down || me.done || me.exit) {
       this.stop();
       return null;
     }
@@ -84,7 +88,7 @@ export class Greetings {
       d = RANGE,
       source;
     for (const a of frame.critters || []) {
-      if (a.kind !== 'doubao') continue;
+      if (!LINES[a.kind]) continue;
       const range = dist(a, me),
         id = a.id;
       if (range > 4.25) this.near.delete(id);
@@ -97,6 +101,7 @@ export class Greetings {
       );
       const step = Math.floor((t + 0.04 * id) * 2.92);
       if (
+        a.kind === 'doubao' &&
         this.steps.has(id) &&
         this.steps.get(id) !== step &&
         range < 5.4 &&
@@ -117,34 +122,37 @@ export class Greetings {
       closest = { a, pan };
       d = range;
     }
-    if (this.active && (!source || t >= this.active.until)) this.stop();
-    if (closest && !this.active && t >= this.next) {
+    if (this.active && (!source || !dry(source) || dist(source, me) > 4.25 || t >= this.active.until)) {
+      this.stop();
+    }
+    if (closest && !this.active) {
       const { a, pan } = closest;
-      const clip = this.audio.samples.doubao,
-        duration = clip?.duration || 2.65;
+      const kind = a.kind,
+        clip = this.audio.samples[kind];
+      const duration = clip?.duration || LINES[kind].duration;
       const voice =
-        clip && this.audio.on ? this.audio.play('doubao', 0.94, 1, false, true, pan * 0.64) : null;
+        clip && this.audio.on ? this.audio.play(kind, 0.94, 1, false, true, pan * 0.64) : null;
       this.active = {
         id: a.id,
+        kind,
         start: t,
-        until: t + Math.max(2.85, duration + 0.32),
+        until: t + Math.max(2.1, duration + 0.25),
         duration,
         voice,
-        levels: clip ? this.audio.voiceLevels : null,
+        levels: clip ? this.audio.levels?.[kind] : null,
       };
       this.near.add(a.id);
       this.last.set(a.id, t);
-      this.next = t + Math.max(4, duration + 0.5);
       source = a;
     }
     if (!this.active) return null;
-    const { id, start, duration, levels, voice } = this.active;
+    const { id, kind, start, duration, levels, voice } = this.active;
     if (voice) {
       const dx = source.x - me.x,
         dz = source.z - me.z,
         pan = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(1, Math.hypot(dx, dz));
       voice.side.pan.setTargetAtTime(0.64 * pan, this.audio.ctx.currentTime, 0.084);
     }
-    return { id, ...expression(t - start, duration, levels) };
+    return { id, kind, ...LINES[kind], ...expression(t - start, duration, levels) };
   }
 }

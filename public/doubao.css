@@ -1,6 +1,7 @@
 #doubaoLine {
   position: absolute;
   pointer-events: none;
+  text-shadow: none;
   transform: translate(-50%, -100%);
   display: flex;
   align-items: center;
@@ -115,4 +116,10 @@
   #voicePanel #waveform {
     height: 37px;
   }
+}
+#doubaoLine[data-kind='mouse'] strong {
+  background: #50628d;
+}
+#doubaoLine[data-kind='baby'] strong {
+  background: #99510b;
 }

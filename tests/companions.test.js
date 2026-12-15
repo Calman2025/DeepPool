@@ -65,7 +65,13 @@ test('all 90 companions stay put on their planks and return safely after falling
         const q = pose(l.boards[a.board], t),
           at = toWorld(a.feet, q),
           v = { x: -Math.sin(q.a), z: Math.cos(q.a) };
-        return { floor: a.board, x: at.x - 0.28 * v.x, z: at.z - 0.28 * v.z, vx: v.x * 5, vz: v.z * 5 };
+        return {
+          floor: a.board,
+          x: at.x - 0.28 * v.x,
+          z: at.z - 0.28 * v.z,
+          vx: v.x * 5,
+          vz: v.z * 5,
+        };
       });
       tickCompanions(pool, i < 37 ? people : [], t);
       for (const a of pool.critters) seen[a.id].add(a.state);
@@ -158,6 +164,64 @@ test('animated geometry for two avatars and both tiny companions is finite acros
       for (const attr of Object.values(m.geometry.attributes))
         assert(attr.array.every(Number.isFinite));
       m.geometry.dispose();
+    }
+  }
+});
+
+test('all 90 figures crawl short distances, stand again and never leave a board without player contact', () => {
+  for (const l of LEVELS) {
+    const pool = makePool(l),
+      idle = { floor: -1, x: 0, z: -1, vx: 0, vz: 0 };
+    const origins = pool.critters.map((a) => a.feet);
+    const moved = new Set(),
+      stood = new Set();
+    for (let i = 0; i < 60 * 32; i++) {
+      const t = 1 + i * STEP;
+      tickCompanions(pool, [idle], t);
+      for (const a of pool.critters) {
+        const b = l.boards[a.board];
+        assert(['crawl', 'idle'].includes(a.state));
+        assert.equal(a.y, DECK);
+        assert(contains(b, toLocal(a, pose(b, t))));
+        if (a.state === 'crawl') {
+          assert(distance(a.path.start, a.feet) <= 0.701);
+          if (distance(origins[a.id], a.feet) > 0.12) moved.add(a.id);
+        } else if (moved.has(a.id)) stood.add(a.id);
+      }
+    }
+    assert.equal(stood.size, 9, 'level ' + l.n);
+  }
+});
+
+test('a moving player can kick a crawling figure and interrupt its route', () => {
+  const pool = makePool(LEVELS[0]),
+    a = pool.critters[0],
+    b = pool.l.boards[a.board];
+  a.nextMove = 0;
+  const player = { x: 0, z: -2, floor: -1, vx: 0, vz: 0 };
+  tickCompanions(pool, [player], 1);
+  assert.equal(a.state, 'crawl');
+  for (let i = 1; i < 90 && a.state !== 'fall'; i++) {
+    const t = 1 + i * STEP,
+      q = pose(b, t);
+    const at = toWorld({ x: a.feet.x, z: a.feet.z - 0.25 }, q);
+    Object.assign(player, at, { floor: b.id, vx: -Math.sin(q.a) * 3, vz: Math.cos(q.a) * 3 });
+    tickCompanions(pool, [player], t);
+  }
+  assert.equal(a.state, 'fall');
+  assert(player.kick > 1);
+});
+
+test('crawling rigs keep their supporting limbs at plank height while moving and rising', async () => {
+  const { Box3 } = await import('../public/assets/three.js');
+  for (const kind of ['mouse', 'baby', 'doubao']) {
+    const model = companion(undefined, kind);
+    const box = new Box3();
+    for (let i = 0; i < 110; i += 2) {
+      model.animate(i * STEP, { state: 'crawl', since: 0 });
+      model.updateMatrixWorld(true);
+      box.setFromObject(model, true);
+      assert(box.min.y >= -0.012 && box.min.y < 0.026, kind + ' feet at ' + box.min.y);
     }
   }
 });

@@ -1,6 +1,7 @@
 import * as T from './assets/three.js';
 import { rgb } from './materials.js';
-import { random, pad, clamp } from './levels.js';
+import { DOOR, THRESHOLD, STEPS, TREAD, DROP } from './exit.js';
+import { random, pad, clamp, DECK } from './levels.js';
 const PI = Math.PI;
 export const V = (...a) => new T.Vector3(...a);
 const UP = V(0, 1, 0);
@@ -204,7 +205,8 @@ export function room(scene, l, mat, halo) {
     steel = 0x888f91;
   const bright = 0xff9f50;
   for (const z of [3.2, -e - 3.2]) {
-    b.box(0, -0.24, z, w * 2 + 3, 1.1, 6.4, 2, 0xb1bfbb);
+    const bank = z > 0 ? 6.4 : THRESHOLD;
+    b.box(0, -0.24, (Math.sign(z) * bank) / 2 - (z > 0 ? 0 : e), w * 2 + 3, 1.1, bank, 2, 0xb1bfbb);
     const dir = z > 0 ? 1 : -1,
       edge = z > 0 ? 0 : -e;
     b.box(0, 0.312, edge + dir * 0.12, w * 2, 0.012, 0.24, 2, 0xf9eedb);
@@ -217,7 +219,12 @@ export function room(scene, l, mat, halo) {
     for (let x = -w + 1.55; x < w; x += 3.9) {
       b.box(x, 0.319, edge + dir * 2.87, 0.092, 0.018, 4.28, 2, 0x3e6661);
     }
-    b.box(0, H * 0.5, z + dir * 3.25, w * 2 + 2, H, 0.5, 1, concrete);
+    if (z > 0) b.box(0, H * 0.5, z + 3.25, w * 2 + 2, H, 0.5, 1, concrete);
+    else {
+      for (const side of [-1, 1])
+        b.box(side * (1.74 + w / 2), H / 2, -e - DOOR - 0.32, w, H, 0.47, 1, concrete);
+      b.box(0, (H + 3.88) / 2, -e - DOOR - 0.32, 3.48, H - 3.88, 0.47, 1, concrete);
+    }
   }
   b.box(0, H, -e / 2, w * 2 + 1, 0.45, depth, 1, 0x6a7579);
   for (let i = 0; i < 2; i++) {
@@ -432,17 +439,59 @@ export function room(scene, l, mat, halo) {
       }
     }
   }
-  // The exit is the entire far bank, with a lit service door at its centre.
-  b.box(0, 2.04, -e - 5.98, 4.1, 3.9, 0.47, 3, 0x746456);
-  b.box(0, 1.95, -e - 5.69, 3.37, 3.38, 0.25, -1, 0x10181c);
-  b.box(0, 1.99, -e - 5.51, 0.055, 3.33, 0.032, 4, 0xffc387);
-  b.box(0, 3.85, -e - 5.5, 3.63, 0.1, 0.2, 4, 0xffb667);
+  // Two sliding steel leaves and an open passage through the back wall.
+  const doors = [-1, 1].map((side) => {
+    const leaf = new Batch();
+    leaf.box(0, 0, 0, 1.74, 3.54, 0.16, 3, 0x505c5e);
+    for (const y of [-0.79, 0.79]) {
+      leaf.box(0, y, 0.085, 1.38, 1.28, 0.04, 3, 0x283b40);
+      leaf.box(0, y, 0.111, 1.23, 1.13, 0.025, 1, 0x4a5955);
+      for (const h of [-0.67, 0.67]) {
+        for (const v of [-0.61, 0.61]) leaf.ball(h, y + v, 0.118, 0.035, 0.035, 0.02, 3, steel);
+      }
+    }
+    leaf.box(-side * 0.82, 0, 0.107, 0.04, 3.49, 0.04, 4, 0xffbf68);
+    leaf.box(0, -0.03, 0.12, 1.44, 0.12, 0.04, 3, 0xca753b);
+    leaf.box(-side * 0.51, -0.19, 0.17, 0.073, 0.74, 0.13, 3, steel);
+    const panel = leaf.mesh(mat);
+    panel.position.set(side * 0.87, DECK + 1.77, -e - DOOR);
+    scene.add(panel);
+    return panel;
+  });
+  const stairEnd = THRESHOLD + TREAD * STEPS,
+    floorY = DECK - DROP * STEPS;
+  b.box(0, 3.94, -e - DOOR + 0.17, 4.12, 0.28, 0.54, 3, steel);
+  b.box(0, 3.81, -e - DOOR + 0.46, 3.76, 0.09, 0.06, 4, 0xffb667);
+  for (let i = 0; i < STEPS; i++) {
+    const y = DECK - DROP * (i + 1),
+      z = -e - THRESHOLD - i * TREAD;
+    b.box(0, y - 0.15, z - TREAD / 2, 3.46, 0.3, TREAD, 2, 0x829797);
+    b.box(0, y + 0.003, z - TREAD + 0.042, 3.4, 0.015, 0.075, 3, 0xd4b17c);
+    for (const s of [-1, 1])
+      b.box(1.26 * s, y + 0.012, z - TREAD + 0.04, 0.44, 0.018, 0.055, 4, 0xffaf59);
+  }
+  b.box(0, floorY - 0.15, -e - stairEnd - 2.47, 3.5, 0.3, 5, 2, concrete);
+  b.box(0, floorY + 2.9, -e - stairEnd - 4.67, 3.5, 6.2, 0.22, -1, 0x081217);
+  b.box(0, 4, -e - THRESHOLD - 4.8, 3.6, 0.25, 9.6, 1, concrete);
+  for (const side of [-1, 1]) {
+    b.box(side * 1.87, 0.87, -e - THRESHOLD - 4.8, 0.32, 6.5, 9.6, 1, 0x587877);
+    b.box(side * 1.92, 2.09, -e - DOOR + 0.19, 0.35, 3.55, 0.49, 3, steel);
+    const rail = (i) => [side * 1.49, DECK + 0.92 - i * DROP, -e - THRESHOLD - i * TREAD];
+    b.pipe(rail(0), rail(STEPS), 0.048, 3, 0xf4b256);
+    for (let i = 0; i <= STEPS; i += 2) {
+      const [x, y, z] = rail(i);
+      b.pipe([x, y, z], [x, y - 1.15, z], 0.031, 3, steel);
+    }
+    for (const i of [1, 5, 9, 13]) {
+      b.box(side * 1.69, 2.27 - i * DROP, -e - THRESHOLD - i * TREAD, 0.11, 0.11, 0.86, 4, l.light);
+    }
+  }
   for (let a of [-1, 1]) {
-    b.box(a * 1.76, 2.1, -e - 5.5, 0.1, 3.53, 0.1, 4, 0xffb868);
+    b.box(a * 1.76, 2.1, -e - DOOR + 0.45, 0.1, 3.53, 0.1, 4, 0xffb868);
     lamps.push([a * 1.77, 2.6, -e - 5.29, 4.1, 0xff8b42]);
     for (let j = 0; j < 3; j++) {
-      b.box(a * (4.2 + j * 4.3), H * 0.5, -e - 5.85, 1.13, H, 1.24, 1, concrete);
-      b.box(a * (4.2 + j * 4.3), 2.5, -e - 5.17, 0.18, 0.34, 0.17, 4, bright);
+      b.box(a * (4.2 + j * 4.3), H * 0.5, -e - 5.85, 1.13, H, 0.51, 1, concrete);
+      b.box(a * (4.2 + j * 4.3), 2.5, -e - 5.52, 0.18, 0.34, 0.17, 4, bright);
     }
   }
   scene.add(b.mesh(mat));
@@ -510,5 +559,5 @@ export function room(scene, l, mat, halo) {
     }),
   );
   scene.add(dust);
-  return dust;
+  return { dust, doors };
 }

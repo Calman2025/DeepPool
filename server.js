@@ -250,7 +250,8 @@ export function start({
     },
   };
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Use Node's entry-point check when available, even for a Windows path alias.
+if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) {
   const preview = process.argv.includes('--preview');
   const front = preview ? Number(process.env.PORT || 3800) : 3800;
   const server = start({ front, preview });
@@ -263,13 +264,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     });
   server.ui.on('listening', () => {
     console.log('\n   DEEP POOL  /  深池\n   前端   http://localhost:' + front + '\n   后端   3801');
-    for (const list of Object.values(networkInterfaces()))
+    // Listing LAN addresses is optional. Some machines allow listening but
+    // restrict network adapter enumeration.
+    let interfaces = {};
+    try {
+      interfaces = networkInterfaces();
+    } catch {
+      console.warn('   无法读取局域网地址，本机仍可正常游戏。');
+    }
+    for (const list of Object.values(interfaces))
       for (const item of list || [])
         if (item.family === 'IPv4' && !item.internal)
           console.log('   局域网 http://' + item.address + ':' + front);
     console.log('\n   请保持本窗口开启。按 Ctrl+C 关闭游戏服务。\n');
     if (process.platform === 'win32' && process.argv.includes('--open'))
-      execFile('rundll32.exe', ['url.dll,FileProtocolHandler', 'http://localhost:3800/'], () => {});
+      execFile('rundll32.exe', ['url.dll,FileProtocolHandler', 'http://localhost:' + front + '/'], () => {});
   });
   process.on('SIGINT', () => {
     server.close();

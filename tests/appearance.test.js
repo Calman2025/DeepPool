@@ -23,3 +23,22 @@ test('head, body, and both arms use the requested #1e303d base color', () => {
   assert.equal(meshes.length, 3);
   assert(meshes.every((count) => count > 500));
 });
+
+test('late pool variants have visible, finite animated geometry in pursuit and at rest', async () => {
+  const { hunter } = await import('../public/hunter.js');
+  const { LEVELS } = await import('../public/levels.js');
+  assert.deepEqual(
+    LEVELS.slice(5).map((l) => l.hunterKind),
+    ['mouse', 'doubao', 'mouse', 'doubao', 'mouse'],
+  );
+  for (const kind of ['mouse', 'doubao']) {
+    const rig = hunter(undefined, kind);
+    for (const chase of [false, true]) {
+      rig.animate(2, chase, 3.7, 0);
+      rig.updateMatrixWorld(true);
+      rig.traverse((node) => {
+        assert(node.matrixWorld.toArray().every(Number.isFinite));
+      });
+    }
+  }
+});

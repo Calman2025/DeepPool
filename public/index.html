@@ -112,14 +112,20 @@
         </form>
       </div>
       <footer><span data-icon="phones"></span>建议佩戴耳机体验</footer>
-      <div id="edition">V1.4.0</div>
+      <div id="edition">V1.5.1</div>
     </main>
     <main id="play" hidden>
       <canvas id="scene" tabindex="0" aria-label="深池游戏画面"></canvas>
       <div id="lens"></div>
       <div id="spray"></div>
       <div id="dimmer"></div>
+      <div id="blackout"></div>
       <div id="hud">
+        <section id="stageTitle" aria-live="polite" hidden>
+          <div id="stageNumber"></div>
+          <h2 id="stageName"></h2>
+          <button id="skipTitle" type="button">关闭字幕</button>
+        </section>
         <div id="team">
           <div class="chapter">
             <strong id="level">01</strong>
@@ -163,7 +169,7 @@
           <button id="accept" class="primary">接受</button><button id="decline">拒绝</button>
         </div>
         <div id="keys">
-          <kbd>W A S D</kbd> 移动 <kbd>空格</kbd> 跳跃 <kbd>W ×2</kbd> 按住冲刺 <kbd>Tab</kbd> 释放鼠标
+          <kbd>W A S D</kbd> 移动 <kbd>空格</kbd> 跳跃 <kbd>Tab</kbd> 释放鼠标
           <kbd>V</kbd> 视角　<kbd>Enter</kbd> 聊天　<kbd>Esc</kbd> 菜单
         </div>
         <button id="look" hidden>点击画面控制视角</button>
@@ -226,11 +232,11 @@
             </dd>
             <dt>木板上的小伙伴</dt>
             <dd>
-              小老鼠、小奶龙和豆包都能被推开，落水后会自己爬上来。靠近红围巾豆包，她会抬头，用内置的普通话女声打招呼。开服电脑可在“豆包配音”中更换录音。
+              小老鼠、小奶龙和豆包会在板上爬动，靠近就会打招呼。迎面走过去能把它们踢下水，它们会自己爬上来。开服电脑可在“豆包配音”中更换录音。
             </dd>
-            <dt>跳跃与冲刺</dt>
+            <dt>瞄准与跳跃</dt>
             <dd>
-              空格或右下按钮起跳。双击 W 并按住，或将摇杆拉到最远，能跳得更远。空中松开移动可缩短落点。
+              摇杆只控制方向。朝目标移动，看见青色落点圈后按空格或点跳跃。起跳后可松手。持续按住同一方向会在板上停稳，能接着跳。松开再推即可走动。
             </dd>
             <dt>单人板与缺口</dt>
             <dd>
@@ -238,7 +244,7 @@
             </dd>
             <dt>落水脱险</dt>
             <dd>
-              落水后，暗黑奶龙将在 2–6
+              落水后，水中怪物将在 2–6
               秒内追上你。游向木板再跳，靠近板边也能原地跳上去。沼泽会短暂减速，红裂纹木板会断。
             </dd>
             <dt>救援与召唤</dt>
@@ -249,7 +255,7 @@
             </dd>
             <dt>关卡存档</dt>
             <dd>
-              到达对岸自动进下一关，登录账号可从本关起点继续。游客退出后进度清空。联机菜单不会暂停游戏。
+              到达对岸后走近中央亮门，沿楼梯下行进入下一关，登录账号可从本关起点继续。游客退出后进度清空。联机菜单不会暂停游戏。
             </dd>
           </dl>
           <button id="guideVoice" hidden>豆包配音</button>

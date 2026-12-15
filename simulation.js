@@ -1,3 +1,5 @@
+import { planJump, touchdown, FOOT, WATER_JUMP, WATER_LINE } from './public/jump.js';
+import { onDoorway, DOOR, EXIT_TIME, exitPose } from './public/exit.js';
 import { populate, tickCompanions, companionsFrame } from './companions.js';
 import { lookOf, validLook } from './public/looks.js';
 import {
@@ -6,7 +8,7 @@ import {
   DECK,
   JUMP,
   GRAVITY,
-  moveSpeed,
+  RUN,
   clamp,
   pose,
   toLocal,
@@ -41,8 +43,13 @@ export function spawn(p, n, t, point = null) {
     help: false,
     slow: 0,
     jump: 0,
+    aim: null,
+    target: null,
+    hold: null,
+    exit: null,
     grace: 0,
     landing: 0,
+    kick: 0,
     step: 0,
     input: { x: 0, z: 0, yaw: 0 },
     inputAt: t,
@@ -56,11 +63,13 @@ export function spawn(p, n, t, point = null) {
   });
 }
 export function startJump(p, t) {
-  p.jump = t + 0.155;
+  p.jump = Math.max(t, p.freeze) + 0.155;
+  p.aim = { ...p.input };
 }
 function startFall(p, pool, t, notify) {
   p.wet = true;
-  p.y = -0.94;
+  p.y = WATER_LINE;
+  p.target = p.hold = null;
   p.vy = 0;
   p.grace = 0;
   notify(p, 'splash');
@@ -69,10 +78,10 @@ function moveTowards(a, b, d) {
   return a + clamp(b - a, -d, d);
 }
 export function physics(p, pool, t, notify = () => {}) {
-  if (p.done || t < p.freeze) return;
+  if (p.done || p.exit || t < p.freeze) return;
   const l = pool.l,
     dt = STEP;
-  if (t - p.inputAt > 0.5) p.input.x = p.input.z = 0;
+  const stale = t - p.inputAt > 0.5;
   if (p.floor !== null) {
     if (p.floor >= 0) {
       const b = l.boards[p.floor];
@@ -80,96 +89,106 @@ export function physics(p, pool, t, notify = () => {}) {
       p.x = xy.x;
       p.z = xy.z;
     }
-    if (surface(pool, p, t) === null) {
+    if (surface(pool, p, t, FOOT) === null) {
       p.floor = null;
       p.grace = t + 0.095;
     }
   }
   const m = Math.hypot(p.input.x, p.input.z);
-  const speed = (p.down ? 0.69 : p.wet ? 2.65 : moveSpeed(Math.min(1, m))) * (p.slow > t ? 0.45 : 1);
-  const u = m > 0.01 ? p.input.x / m : 0,
-    v = m > 0.01 ? p.input.z / m : 0;
-  const swimming = p.wet && p.y <= -0.93;
-  const takeoff = !p.down && p.jump > t && (p.floor !== null || swimming || p.grace > t);
+  const u = m ? p.input.x / m : 0,
+    v = m ? p.input.z / m : 0;
+  const swimming = p.wet && p.y <= WATER_LINE && p.vy === 0;
+  const ground = p.floor !== null;
+  const takeoff = !p.down && p.jump > t && (ground || swimming || p.grace > t);
+  // Keep a held direction available for the next jump without running across
+  // a small plank on landing. Releasing or turning restores ordinary walking.
+  if (p.hold && (!m || u * p.hold.x + v * p.hold.z < 0.85 || !ground)) p.hold = null;
   if (takeoff) {
-    p.jump = 0;
-    p.grace = 0;
+    const plan = planJump(pool, p, p.aim, t);
+    p.jump = p.grace = 0;
+    p.hold = p.aim = null;
     p.floor = null;
-    p.vy = swimming ? 8.46 : JUMP;
-    const force = swimming ? 4.75 : speed;
-    p.vx = u * force;
-    p.vz = v * force;
-    if (swimming && m < 0.05) {
-      // A vertical water jump near a ledge doubles as a short mantle.
-      const q = nearest(pool, p, t);
-      if (q && q.dist < 2.82) {
-        const land = pose(pool.l.boards[q.id], t + 37 * STEP);
-        p.vx = (land.x - p.x) / (38 * STEP);
-        p.vz = (land.z - p.z) / (38 * STEP);
-      } else if (p.z < 1.7) {
-        p.vz = -3;
-      }
-    }
+    p.vy = swimming ? WATER_JUMP : JUMP;
+    Object.assign(p, plan);
     notify(p, swimming ? 'wash' : 'jump');
-  } else {
-    const ground = p.floor !== null;
-    const a = (ground ? 65 : swimming ? 17 : m < 0.01 ? 13 : 11) * dt;
-    if (!p.wet || swimming || m > 0.01) {
-      const w = p.wet && !swimming ? 4.75 : speed;
-      if (!ground && !p.wet && m < 0.01) {
-        // Release braking acts along the velocity vector, so diagonal jumps keep their aim.
-        const brake = Math.max(0, 1 - a / Math.max(0.0001, Math.hypot(p.vx, p.vz)));
-        p.vx *= brake;
-        p.vz *= brake;
-      } else {
-        p.vx = moveTowards(p.vx, u * w, a);
-        p.vz = moveTowards(p.vz, v * w, a);
-      }
+  } else if (ground || swimming || p.down) {
+    const speed =
+      (p.down ? 0.69 : swimming ? 2.65 : p.floor >= 0 ? 2.6 : RUN) * (p.slow > t ? 0.45 : 1);
+    const a = (ground ? 65 : 17) * dt;
+    if (p.hold || stale || (ground && !m)) p.vx = p.vz = 0;
+    else {
+      p.vx = moveTowards(p.vx, u * speed, a);
+      p.vz = moveTowards(p.vz, v * speed, a);
     }
   }
+  const from = { x: p.x, y: p.y, z: p.z };
   p.x = clamp(p.x + p.vx * dt, -l.half + 0.27, l.half - 0.27);
-  p.z = clamp(p.z + p.vz * dt, p.down ? 0.32 : -4.8, p.down ? l.end - 0.32 : l.end + 3);
+  p.z = clamp(p.z + p.vz * dt, p.down ? 0.32 : -4.8, p.down ? l.end - 0.32 : l.end + DOOR - 0.67);
   if (p.down) {
     p.y = -1.05;
     p.vy = 0;
     return;
   }
-  let base = surface(pool, p, t);
-  const occupied = pool.seats.get(base);
-  if (occupied !== undefined && occupied !== p.id) {
-    if (p.y >= DECK && p.y + (p.vy - GRAVITY * dt) * dt <= DECK) notify(p, 'taken');
-    base = null;
+  let base = surface(pool, p, t, FOOT);
+  const taken = (id) => pool.seats.has(id) && pool.seats.get(id) !== p.id;
+  if (
+    p.floor !== null &&
+    base === null &&
+    m &&
+    surface(pool, from, t, FOOT) === p.floor &&
+    planJump(pool, { ...p, ...from }, p.input, t).target
+  ) {
+    // Give a player aiming at a valid jump time to press the other control,
+    // especially on a one-person board. A broken board still drops immediately.
+    p.x = from.x;
+    p.z = from.z;
+    p.vx = p.vz = 0;
+    p.hold = { x: u, z: v };
+    base = p.floor;
   }
-  if (p.floor !== null && base === null) {
+  if (p.floor !== null && (base === null || taken(base))) {
     p.floor = null;
     p.grace = t + 0.09;
   }
   if (p.floor !== null) p.floor = base;
-  if (p.floor === null) {
-    const last = p.y;
+  else {
     p.vy -= GRAVITY * dt;
     p.y += p.vy * dt;
-    const crosses = last >= DECK - 0.001 && p.y <= DECK;
-    if (base !== null && p.vy <= 0 && (crosses || p.grace > t)) {
+    const crosses = from.y >= DECK - 0.001 && p.y <= DECK && p.vy <= 0;
+    // A foot entering the rim just after crossing may still catch the top lip.
+    // Limit this to descending contact, never a swimmer underneath a plank.
+    const lip = p.vy < -2 && from.y >= DECK - 0.1 && p.y < DECK;
+    if (base === null && crosses) {
+      const hit = touchdown(pool, from, p, t);
+      if (hit && !taken(hit.id)) {
+        base = hit.id;
+        p.x = hit.x;
+        p.z = hit.z;
+      } else if (hit) notify(p, 'taken');
+    }
+    if (base !== null && taken(base)) {
+      if (crosses) notify(p, 'taken');
+      base = null;
+    }
+    if (base !== null && p.vy <= 0 && (crosses || lip || p.grace > t)) {
       if (p.wet && l.swamp) p.slow = t + 2.5;
       if (p.vy < -2) {
         notify(p, 'land');
         p.landing = t;
+        p.hold = m && base >= 0 ? { x: u, z: v } : null;
       }
       p.y = DECK;
-      p.vy = 0;
+      p.vx = p.vy = p.vz = 0;
       p.wet = false;
+      p.target = null;
       p.floor = base;
-      if (m < 0.05) {
-        p.vx = 0;
-        p.vz = 0;
-      }
       p.grace = 0;
     } else if (!p.wet && p.y < -0.42) {
       startFall(p, pool, t, notify);
-    } else if (p.wet && p.y < -0.94) {
-      p.y = -0.94;
+    } else if (p.wet && p.y < WATER_LINE) {
+      p.y = WATER_LINE;
       p.vy = 0;
+      p.target = null;
     }
   }
   if (p.floor !== null && p.floor >= 0 && l.boards[p.floor].trap && !pool.cracks.has(p.floor)) {
@@ -276,10 +295,13 @@ export class World {
   }
   command(p, msg) {
     const t = this.t;
+    if (p.exit && msg.type !== 'chat') return;
     switch (msg.type) {
       case 'input': {
         const real = (x) => (Number.isFinite(x) ? x : 0);
         p.inputAt = t;
+        // A quick up/down between two server ticks is still a deliberate release.
+        if (!real(msg.x) && !real(msg.z)) p.hold = null;
         p.input = {
           x: clamp(real(msg.x), -1, 1),
           z: clamp(real(msg.z), -1, 1),
@@ -324,7 +346,7 @@ export class World {
         break;
       case 'invite': {
         const q = this.players.get(msg.id);
-        if (!q || q.n >= p.n || p.uses < 1 || p.done) {
+        if (!q || q.exit || q.n >= p.n || p.uses < 1 || p.done) {
           this.note(p, '只能召唤关卡落后的队友，请检查剩余次数。');
           break;
         }
@@ -346,7 +368,7 @@ export class World {
           this.note(q, p.name + ' 拒绝了召唤，未消耗次数。');
           break;
         }
-        if (q.n <= p.n || !q.uses || q.done) {
+        if (q.n <= p.n || !q.uses || q.done || q.exit) {
           this.note(p, '召唤已失效。');
           this.note(q, '召唤已失效，没有消耗次数。');
           break;
@@ -397,15 +419,30 @@ export class World {
       physics(p, pool, t, sound);
       if (previous !== p.floor && pool.seats.get(previous) === p.id) pool.seats.delete(previous);
       if (pool.l.boards[p.floor]?.solo) pool.seats.set(p.floor, p.id);
-      if (!p.done && p.floor === -2) {
-        if (p.n < 10) {
-          this.reset(p, p.n + 1);
-          sound(p, 'next');
-        } else {
-          p.done = true;
-          p.vx = p.vz = 0;
-          this.save(p);
-          sound(p, 'win');
+      if (!p.done && !p.exit && onDoorway(p, pool.l)) {
+        const yaw = Math.atan2(Math.sin(p.input.yaw), Math.cos(p.input.yaw));
+        p.exit = { start: t, x: p.x, z: p.z, yaw };
+        p.invited = null;
+        p.jump = 0;
+        sound(p, 'door');
+      }
+      if (p.exit) {
+        const next = exitPose(p.exit, pool.l, t);
+        p.vx = (next.x - p.x) / STEP;
+        p.vz = (next.z - p.z) / STEP;
+        p.input.yaw = next.yaw;
+        Object.assign(p, { x: next.x, y: next.y, z: next.z });
+        if (t - p.exit.start >= EXIT_TIME) {
+          if (p.n < LEVELS.length) {
+            this.reset(p, p.n + 1);
+            sound(p, 'next');
+          } else {
+            p.exit = null;
+            p.done = true;
+            p.vx = p.vz = 0;
+            this.save(p);
+            sound(p, 'win');
+          }
         }
       }
       groups[p.n - 1].push(p);
@@ -460,6 +497,9 @@ export class World {
           ...lookOf(q),
           wave: q.wave || 0,
           landing: q.landing,
+          kick: q.kick || undefined,
+          exit: q.exit || undefined,
+          target: q === p ? q.target : undefined,
           yaw: q.input.yaw,
           wet: q.wet,
           floor: q.floor,

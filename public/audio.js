@@ -3,6 +3,7 @@ import { envelope } from './greeting.js';
 export class Soundscape {
   constructor() {
     this.samples = {};
+    this.levels = {};
     this.volume = Number(localStorage.poolVolume ?? 64);
     this.on = false;
     this.last = 0;
@@ -40,17 +41,28 @@ export class Soundscape {
     this.setVolume(this.volume);
     this.reloadVoice();
     await Promise.all(
-      ['cistern', 'water', 'wood0', 'wood1', 'wood2', 'wood3', 'breath', 'impact', 'snap'].map(
-        async (file) => {
-          try {
-            const b = await (await fetch('./sound/' + file + '.mp3')).arrayBuffer();
-            this.samples[file] = await c.decodeAudioData(b);
-            if (file === 'cistern') this.play(file, 0.25, 1, true);
-          } catch {
-            /* The game also works without audio output. */
-          }
-        },
-      ),
+      [
+        'mouse',
+        'baby',
+        'cistern',
+        'water',
+        'wood0',
+        'wood1',
+        'wood2',
+        'wood3',
+        'breath',
+        'impact',
+        'snap',
+      ].map(async (file) => {
+        try {
+          const b = await (await fetch('./sound/' + file + '.mp3')).arrayBuffer();
+          this.samples[file] = await c.decodeAudioData(b);
+          if (file === 'mouse' || file === 'baby') this.levels[file] = envelope(this.samples[file]);
+          if (file === 'cistern') this.play(file, 0.25, 1, true);
+        } catch {
+          /* The game also works without audio output. */
+        }
+      }),
     );
   }
   async reloadVoice() {
@@ -63,11 +75,11 @@ export class Soundscape {
       if (token !== this.voiceToken) return;
       if (decoded.duration < 0.4 || decoded.duration > 10.01) throw Error('Use a short recording');
       this.samples.doubao = decoded;
-      this.voiceLevels = envelope(decoded);
+      this.levels.doubao = envelope(decoded);
     } catch {
       if (token === this.voiceToken) {
         delete this.samples.doubao;
-        this.voiceLevels = null;
+        this.levels.doubao = null;
       }
     }
   }
@@ -139,6 +151,10 @@ export class Soundscape {
         this.play('impact', 0.96);
         this.bell(83, 0.48, 1.5, 28);
         break;
+      case 'door':
+        this.play('impact', 0.22, 0.67);
+        this.bell(84, 0.14, 1.05, 56);
+        break;
       case 'next':
       case 'win':
       case 'saved':
@@ -198,7 +214,15 @@ export class Soundscape {
         this.beat = now;
       }
     } else this.silence();
-    if (me.pace > 0.8 && me.floor !== null && now - this.last > Math.max(245, 1950 / me.pace)) {
+    if (me.exit && me.pace > 0.3 && now - this.last > 260) {
+      this.play('wood1', 0.34, 0.78);
+      this.last = now;
+    } else if (
+      !me.exit &&
+      me.pace > 0.8 &&
+      me.floor !== null &&
+      now - this.last > Math.max(245, 1950 / me.pace)
+    ) {
       this.play(
         'wood' + ((Math.random() * 4) | 0),
         me.floor < 0 ? 0.23 : 0.42,

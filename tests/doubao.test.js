@@ -36,7 +36,7 @@ function listener(voice = true) {
 test('all 30 Doubao greetings trigger at close range and never replace the original animals', () => {
   const w = new World(),
     p = w.add({ name: '玩家' });
-  assert.equal(LINE, '天啊，你胆子也太大了吧');
+  assert.equal(LINE, '你的胆子真是肥嘟嘟的');
   for (let n = 1; n <= 10; n++) {
     w.reset(p, n);
     const f = w.snapshot(p),
@@ -151,4 +151,40 @@ test('Doubao alternates planted feet, tilts toward the player and changes facial
   rig.animate(0.75 / 1.46, { interest: 1, ...expression(0.38, 2.65) });
   assert(head.rotation.x < before - 0.21);
   assert.equal(rig.position.length(), 0);
+});
+
+test('three distinct nearby voices and captions follow the right face, also during a crawl', () => {
+  const { gate, audio, calls } = listener();
+  const p = { x: 0, z: 0, y: 0.31 };
+  const expected = [
+    ['mouse', '小老鼠', '小妹妹 一个人呀？'],
+    ['baby', '小奶龙', '我才是奶龙'],
+    ['doubao', '豆包', '你的胆子真是肥嘟嘟的'],
+  ];
+  const frame = {
+    revision: 1,
+    critters: expected.map(([kind], id) => ({
+      id,
+      kind,
+      state: 'crawl',
+      y: 0.31,
+      x: 0,
+      z: id * 5,
+    })),
+  };
+  for (const [id, [kind, name, line]] of expected.entries()) {
+    audio.samples[kind] = { duration: 1.9 };
+    p.z = id * 5 - 1;
+    const t = id * 3 + 1;
+    const action = gate.update(frame, p, t, 0);
+    assert.equal(action.id, id);
+    assert.equal(action.line, line);
+    assert.equal(action.name, name);
+    assert.equal(calls.at(-1)[0], kind);
+    assert(gate.update(frame, p, t + 0.3, 0).mouth > 0.1);
+    const muted = listener(false);
+    muted.audio.on = false;
+    assert.equal(muted.gate.update(frame, p, t, 0).line, line);
+    assert.equal(muted.calls.length, 0);
+  }
 });

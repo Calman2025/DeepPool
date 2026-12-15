@@ -1,3 +1,4 @@
+import { crawlPose } from './motion.js';
 import * as T from './assets/three.js';
 import { Batch } from './geometry.js';
 import { clamp } from './levels.js';
@@ -522,7 +523,17 @@ export function doubao(mat) {
   const eyes = [eye(head, mat, -1), eye(head, mat, 1)],
     lips = smile(head, mat);
   const legs = [leg(rig, mat, -1), leg(rig, mat, 1)];
+  // Forearms unfold from beneath the scarf when the figure drops to all fours.
+  const hands = [-1, 1].map((s) => {
+    const arm = new Batch();
+    arm.pipe([0, 0, 0], [0, -0.34, 0], 0.066, WOOL, 0xa51018, 0.052);
+    arm.ball(0, -0.366, 0.016, 0.073, 0.051, 0.089, SKIN, skin);
+    return add(rig, arm.mesh(mat), 0.175 * s, 0.44, 0.12);
+  });
+  root.head = head;
   root.animate = (t, a = {}) => {
+    const { blend: low, stride, lift: up } = crawlPose(t, a);
+    const mix = (stand, crawl) => stand + (crawl - stand) * low;
     const phase = t * tau * 1.46,
       beat = sin(phase),
       step = abs(beat);
@@ -552,6 +563,11 @@ export function doubao(mat) {
       -0.071 * beat + 0.079 * sin(2.5 * t) + 0.108 * surprise + (push || wet ? 0.18 * sin(t * 19) : 0),
       'YXZ',
     );
+    head.position.y = mix(head.position.y, 0.77 + 0.02 * abs(stride));
+    head.position.z = mix(head.position.z, 0.21);
+    collar.position.y = mix(collar.position.y, 0.39);
+    collar.position.z = low * 0.065;
+    collar.rotation.x = low * 0.7;
     for (const { s, hip, knee, ankle } of legs) {
       const lift = max(0, s * beat),
         kick = lift ** 1.7;
@@ -564,9 +580,22 @@ export function doubao(mat) {
       hip.rotation.x = -0.785 * kick - 0.45 * bend;
       hip.rotation.z = 0.026 * s + 0.033 * beat + 0.18 * s * bend;
       knee.rotation.x = 1.52 * kick + 1.46 * bend;
-      ankle.rotation.x = -knee.rotation.x - hip.rotation.x - 0.12 * lift;
+      const legHeight = () =>
+        0.24 * cos(hip.rotation.x) + 0.21 * cos(hip.rotation.x + knee.rotation.x) + 0.06;
+      const standingLift = 0.51 + 0.022 * kick - legHeight();
       ankle.rotation.y = s * 0.195;
-      hip.position.y = 0.51 + 0.022 * kick;
+      hip.position.z = -0.132 * low;
+      hip.rotation.x = mix(hip.rotation.x, -0.51 + 0.25 * s * stride);
+      knee.rotation.x = mix(knee.rotation.x, 1.77 - 0.26 * s * stride);
+      ankle.rotation.x = -hip.rotation.x - knee.rotation.x - (1 - low) * 0.12 * lift;
+      // The bent knee changes the hip height required to plant the ankle.
+      hip.position.y = legHeight() + mix(standingLift, 0.052 * max(0, -s * up));
+      const hand = hands[s < 0 ? 0 : 1];
+      hand.visible = low > 0.01;
+      hand.rotation.x = -0.47 - s * stride * 0.23;
+      hand.position.y = mix(0.58, 0.397);
+      const reach = 0.331 - 0.016 * sin(hand.rotation.x) - 0.062 * max(0, s * up);
+      hand.scale.set(low, (low * reach) / (0.366 * cos(hand.rotation.x)), low);
     }
     const blink =
       1 - max(bell((((t + 1.78) % 3.6) - 2.7) / 0.082), bell((((t + 0.18) % 5.2) - 2.36) / 0.075));

@@ -831,9 +831,9 @@ dd {
   background: #e0f5ee73;
   border: 1px solid #f9ffff9e;
 }
-#stick.fast {
-  border-color: #ffb576;
-  background: #e798542b;
+#stick.moving {
+  border-color: #9ce8dc;
+  background: #58dfc42b;
 }
 #leap {
   right: max(8vw, env(safe-area-inset-right));
@@ -1315,4 +1315,106 @@ body.sideways {
 }
 #waitHelp {
   touch-action: manipulation;
+}
+
+#blackout {
+  position: absolute;
+  inset: 0;
+  background: #010506;
+  opacity: 0;
+  pointer-events: none;
+}
+.descending #hud,
+.descending #touch,
+.descending #talk,
+.descending + #tools {
+  visibility: hidden;
+}
+#stageTitle {
+  position: absolute;
+  left: 50%;
+  top: max(16%, 82px);
+  transform: translateX(-50%);
+  text-align: center;
+  width: max-content;
+  padding: 0 1em;
+  z-index: 2;
+  animation: stage-in 0.36s ease-out both;
+}
+#stageTitle::before {
+  content: '';
+  position: absolute;
+  inset: -35% -38%;
+  background: radial-gradient(ellipse, #031316bb 15%, transparent 69%);
+  z-index: -1;
+}
+#stageTitle:not([hidden]) ~ #bearing {
+  visibility: hidden;
+}
+#stageNumber {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8em;
+  font-weight: bold;
+  font-size: clamp(17px, 2.5vmin, 25px);
+  color: #ffca87;
+  letter-spacing: 0.16em;
+  padding-left: 0.16em;
+}
+#stageNumber::before,
+#stageNumber::after {
+  content: '';
+  width: 2.7em;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffc07b);
+}
+#stageNumber::after {
+  transform: rotate(180deg);
+}
+#stageName {
+  margin: 0.12em 0 0.34em;
+  padding-left: 0.14em;
+  font:
+    800 clamp(32px, 7vmin, 72px) / 1.2 'Songti SC',
+    'Noto Serif CJK SC',
+    serif;
+  letter-spacing: 0.14em;
+  color: #f7fffa;
+}
+#skipTitle {
+  padding: 8px 18px;
+  background: #031113ab;
+  border: 1px solid #ebfdf75e;
+  color: #d7f0e9;
+  border-radius: 4px;
+  font-size: 13px;
+  letter-spacing: 2px;
+  pointer-events: auto;
+}
+#skipTitle:hover {
+  background: #294846;
+}
+@keyframes stage-in {
+  from {
+    opacity: 0.68;
+    translate: 0 -8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@media (max-height: 510px) {
+  #stageTitle {
+    top: 15%;
+  }
+  #stageName {
+    font-size: 28px;
+  }
+}
+@media (max-width: 520px) and (orientation: portrait) {
+  body:not(.sideways) #stageTitle {
+    top: 24%;
+  }
 }
