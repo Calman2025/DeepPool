@@ -2,7 +2,7 @@
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
 title Deep Pool - 3800 + 3801
-echo Deep Pool 1.5.1
+echo Deep Pool 1.6.0
 pushd "%~dp0" || goto folder_error
 if not exist "server.js" goto incomplete
 if not exist "package.json" goto incomplete

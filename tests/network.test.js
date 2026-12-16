@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { start } from '../server.js';
 import { WebSocket } from '../vendor/ws/wrapper.mjs';
 import { sliceWave } from '../public/recording.js';
-import { pose } from '../public/levels.js';
+import { pose, campaign } from '../public/levels.js';
 
 test(
   'HTTP 3800 / WS 3801: live login, movement, co-op rescue, invitation and durable save',
@@ -46,6 +46,14 @@ test(
         '/style.css',
         '/sound/cistern.mp3',
         '/assets/matter.png',
+        '/assets/night.png',
+        '/assets/realm.png',
+        '/assets/faces.png',
+        '/ambush.js',
+        '/scenery.js',
+        '/channel.js',
+        '/spirits.js',
+        '/atmosphere.js',
         '/characters.js',
         '/doubao.js',
         '/doubao.css',
@@ -75,7 +83,12 @@ test(
         b = await connect();
       const cred = { type: 'auth', mode: 'register', name: '潮汐甲', password: 'example-test-42' };
       a.send({ ...cred, avatar: 'diver', color: 3 });
-      await a.next('ready');
+      const { seed } = await a.next('ready');
+      assert(Number.isInteger(seed));
+      assert.deepEqual(
+        srv.game.pools.map((p) => p.l.id),
+        campaign(seed).map((l) => l.id),
+      );
       const first = await a.next('frame');
       const id = first.id;
       assert.equal(first.roster[0].avatar, 'diver');
@@ -85,7 +98,7 @@ test(
       b.send({ ...cred, mode: 'login', password: 'wrong-pass' });
       assert.match((await b.next('error')).message, /密码/);
       b.send({ ...cred, name: '潮汐乙' });
-      await b.next('ready');
+      assert.equal((await b.next('ready')).seed, seed);
       const id2 = (await b.next('frame')).id;
       const paired = await a.next('frame', (m) => m.roster.length === 2);
       assert.equal(paired.roster.find((x) => x.id === id2).avatar, 'peach');
@@ -184,7 +197,7 @@ test(
       assert.deepEqual(await (await fetch(pathVoice)).arrayBuffer(), part);
       const reconnect = await connect();
       reconnect.send({ ...cred, mode: 'login' });
-      await reconnect.next('ready');
+      assert.equal((await reconnect.next('ready')).seed, seed);
       const f = await reconnect.next('frame');
       assert.equal(f.roster[0].n, 6);
       assert.equal(f.uses, 2);
@@ -192,6 +205,24 @@ test(
       assert.equal(f.roster[0].color, 4);
       assert(!fs.readFileSync(path.join(dir, 'players.json'), 'utf8').includes(txt));
       assert.equal(f.roster[0].floor, -1);
+      // Simulate copying a v1.5.1 save with the original final stage into the new game.
+      reconnect.s.terminate();
+      srv.close();
+      const file = path.join(dir, 'players.json');
+      const users = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const user = users.find(([, u]) => u.name === cred.name)[1];
+      user.level = 10;
+      delete user.stageId;
+      fs.writeFileSync(file, JSON.stringify(users));
+      srv = start(opts);
+      await live();
+      const old = await connect();
+      old.send({ ...cred, mode: 'login' });
+      await old.next('ready');
+      const migrated = await old.next('frame');
+      assert.equal(migrated.roster[0].n, 16);
+      assert.equal(migrated.uses, 2);
+      assert.equal(migrated.roster[0].color, 4);
     } finally {
       for (const s of clients) s.terminate();
       srv.close();

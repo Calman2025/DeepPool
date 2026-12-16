@@ -2,7 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, makePool } from '../simulation.js';
 import { tickCompanions } from '../companions.js';
-import { LEVELS, DECK, STEP, toLocal, toWorld, distance, pose, contains } from '../public/levels.js';
+import {
+  LEVELS,
+  DECK,
+  STEP,
+  toLocal,
+  toWorld,
+  distance,
+  pose,
+  contains,
+} from '../public/levels.js';
 import { avatar, companion } from '../public/characters.js';
 import { PALETTE } from '../public/looks.js';
 
@@ -18,7 +27,7 @@ test('ordinary walking nudges a mouse over the edge, both players see it recover
   const seen = new Set(),
     stamps = {};
   for (let i = 0; i < 350; i++) {
-    if (!(i % 5)) w.command(left, { type: 'input', z: i < 29 ? 0.75 : 0, x: 0, yaw: 0 });
+    if (!(i % 5)) w.command(left, { type: 'input', z: i < 39 ? 0.75 : 0, x: 0, yaw: 0 });
     w.tick();
     seen.add(a.state);
     stamps[a.state] ??= w.t;
@@ -36,7 +45,7 @@ test('ordinary walking nudges a mouse over the edge, both players see it recover
 test('all 90 companions stay put on their planks and return safely after falling, including moving and spinning boards', () => {
   let moving = 0,
     spinning = 0;
-  for (const l of LEVELS) {
+  for (const l of LEVELS.filter((l) => l.original)) {
     const pool = makePool(l);
     assert.equal(pool.critters.filter((a) => a.kind === 'mouse').length, 3);
     assert.equal(pool.critters.filter((a) => a.kind === 'baby').length, 3);
@@ -114,7 +123,8 @@ test('chat attributes sender on server, reaches other levels, caps code points, 
     );
   const a = w.add({ name: '发送人' }),
     b = w.add({ name: '接收人', level: 7 });
-  for (const text of [null, 55, '  ', '\u202e\u0000', '\u200d']) w.command(a, { type: 'chat', text });
+  for (const text of [null, 55, '  ', '\u202e\u0000', '\u200d'])
+    w.command(a, { type: 'chat', text });
   assert.equal(log.length, 0);
   w.command(a, { type: 'chat', name: '假名', n: 9, id: b.id, text: '你好\n' + '👋'.repeat(83) });
   w.command(a, { type: 'chat', text: '重复' });
@@ -152,7 +162,15 @@ test('animated geometry for two avatars and both tiny companions is finite acros
       if (m.isMesh) meshes.push(m);
     });
     const keys = new Set();
-    for (const [i, state] of ['idle', 'push', 'fall', 'splash', 'swim', 'climb', 'idle'].entries()) {
+    for (const [i, state] of [
+      'idle',
+      'push',
+      'fall',
+      'splash',
+      'swim',
+      'climb',
+      'idle',
+    ].entries()) {
       model.animate(1.2, { ...poses[i], state, since: 1 });
       model.updateMatrixWorld(true);
       const matrices = meshes.flatMap((m) => m.matrixWorld.toArray());
@@ -169,7 +187,7 @@ test('animated geometry for two avatars and both tiny companions is finite acros
 });
 
 test('all 90 figures crawl short distances, stand again and never leave a board without player contact', () => {
-  for (const l of LEVELS) {
+  for (const l of LEVELS.filter((l) => l.original)) {
     const pool = makePool(l),
       idle = { floor: -1, x: 0, z: -1, vx: 0, vz: 0 };
     const origins = pool.critters.map((a) => a.feet);

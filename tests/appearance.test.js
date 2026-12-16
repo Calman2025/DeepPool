@@ -28,10 +28,19 @@ test('late pool variants have visible, finite animated geometry in pursuit and a
   const { hunter } = await import('../public/hunter.js');
   const { LEVELS } = await import('../public/levels.js');
   assert.deepEqual(
-    LEVELS.slice(5).map((l) => l.hunterKind),
+    LEVELS.filter((l) => l.original >= 6).map((l) => l.hunterKind),
     ['mouse', 'doubao', 'mouse', 'doubao', 'mouse'],
   );
-  for (const kind of ['mouse', 'doubao']) {
+  for (const kind of [
+    'mouse',
+    'doubao',
+    'bride',
+    'wardens',
+    'alien',
+    'goblin',
+    'frost',
+    'keeper',
+  ]) {
     const rig = hunter(undefined, kind);
     for (const chase of [false, true]) {
       rig.animate(2, chase, 3.7, 0);

@@ -12,6 +12,7 @@ function roomToStand(b, feet) {
   return contains(b, feet);
 }
 export function populate(l) {
+  if (!l.original) return [];
   const choices = l.boards.filter((b) => !b.solo && !b.trap);
   const places = [
     [0, 3],
@@ -253,7 +254,8 @@ export function tickCompanions(pool, people, t) {
   for (const a of pool.critters) {
     const b = pool.l.boards[a.board],
       q = pose(b, t);
-    if (a.state === 'idle' || a.state === 'push' || a.state === 'crawl') onBoard(a, b, q, people, t);
+    if (a.state === 'idle' || a.state === 'push' || a.state === 'crawl')
+      onBoard(a, b, q, people, t);
     else recover(a, b, q, t);
   }
 }

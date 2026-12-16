@@ -10,7 +10,7 @@ import { WebSocketServer } from './vendor/ws/wrapper.mjs';
 import { lookOf } from './public/looks.js';
 import { recording } from './voice.js';
 import { World } from './simulation.js';
-import { STEP } from './public/levels.js';
+import { STEP, campaign } from './public/levels.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const web = path.join(root, 'public');
@@ -33,7 +33,11 @@ function staticFiles(req, res) {
       web,
       '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)),
     );
-    if (!file.startsWith(web + path.sep) || !mime[path.extname(file)] || !fs.statSync(file).isFile())
+    if (
+      !file.startsWith(web + path.sep) ||
+      !mime[path.extname(file)] ||
+      !fs.statSync(file).isFile()
+    )
       throw Error();
     res.writeHead(200, {
       'Content-Type': mime[path.extname(file)],
@@ -58,7 +62,23 @@ export function start({
 } = {}) {
   const database = path.join(dir, 'players.json');
   fs.mkdirSync(dir, { recursive: true });
-  const users = new Map(fs.existsSync(database) ? JSON.parse(fs.readFileSync(database, 'utf8')) : []);
+  const users = new Map(
+    fs.existsSync(database) ? JSON.parse(fs.readFileSync(database, 'utf8')) : [],
+  );
+  const routeFile = path.join(dir, 'route.json');
+  const seed = fs.existsSync(routeFile)
+    ? JSON.parse(fs.readFileSync(routeFile, 'utf8')).seed
+    : randomBytes(4).readUInt32LE();
+  if (!fs.existsSync(routeFile)) fs.writeFileSync(routeFile, JSON.stringify({ seed }));
+  const levels = campaign(seed);
+  // Version 1.5 saved just an index. Resolve it against the original ten scenes.
+  for (const user of users.values()) {
+    const stage = levels.find((l) =>
+      user.stageId ? l.id === user.stageId : l.original === user.level,
+    );
+    user.level = stage?.n ?? 1;
+    user.stageId = levels[user.level - 1].id;
+  }
   function write() {
     fs.writeFileSync(database + '.tmp', JSON.stringify([...users]), { mode: 0o600 });
     fs.renameSync(database + '.tmp', database);
@@ -73,6 +93,7 @@ export function start({
     )
       return;
     p.user.level = p.n;
+    p.user.stageId = levels[p.n - 1].id;
     p.user.uses = p.uses;
     Object.assign(p.user, lookOf(p));
     write();
@@ -80,7 +101,7 @@ export function start({
   function transmit(socket, obj) {
     if (socket.readyState === 1 && socket.bufferedAmount < 128000) socket.send(JSON.stringify(obj));
   }
-  const game = new World(save, (p, m) => transmit(p.socket, m));
+  const game = new World(save, (p, m) => transmit(p.socket, m), levels);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false });
   const active = new Set(),
     attempts = new Map();
@@ -148,7 +169,7 @@ export function start({
             const salt = randomBytes(16).toString('hex');
             const hash = (await derive(password, salt, 64)).toString('hex');
             if (users.has(key)) return fail('该昵称已被使用。');
-            user = { name, salt, hash, level: 1, uses: 3, ...lookOf(msg) };
+            user = { name, salt, hash, level: 1, stageId: levels[0].id, uses: 3, ...lookOf(msg) };
             users.set(key, user);
             write();
           } else if (mode === 'login') {
@@ -164,7 +185,7 @@ export function start({
         active.add(user);
         p = game.add(user);
         p.socket = socket;
-        transmit(socket, { type: 'ready', guest: !!user.guest });
+        transmit(socket, { type: 'ready', seed, guest: !!user.guest });
         transmit(socket, game.snapshot(p));
       } catch (err) {
         console.error(err.message);
@@ -251,7 +272,10 @@ export function start({
   };
 }
 // Use Node's entry-point check when available, even for a Windows path alias.
-if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) {
+if (
+  import.meta.main ??
+  (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+) {
   const preview = process.argv.includes('--preview');
   const front = preview ? Number(process.env.PORT || 3800) : 3800;
   const server = start({ front, preview });
@@ -263,7 +287,9 @@ if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fi
       process.exit(1);
     });
   server.ui.on('listening', () => {
-    console.log('\n   DEEP POOL  /  深池\n   前端   http://localhost:' + front + '\n   后端   3801');
+    console.log(
+      '\n   DEEP POOL  /  深池\n   前端   http://localhost:' + front + '\n   后端   3801',
+    );
     // Listing LAN addresses is optional. Some machines allow listening but
     // restrict network adapter enumeration.
     let interfaces = {};
@@ -278,7 +304,11 @@ if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fi
           console.log('   局域网 http://' + item.address + ':' + front);
     console.log('\n   请保持本窗口开启。按 Ctrl+C 关闭游戏服务。\n');
     if (process.platform === 'win32' && process.argv.includes('--open'))
-      execFile('rundll32.exe', ['url.dll,FileProtocolHandler', 'http://localhost:' + front + '/'], () => {});
+      execFile(
+        'rundll32.exe',
+        ['url.dll,FileProtocolHandler', 'http://localhost:' + front + '/'],
+        () => {},
+      );
   });
   process.on('SIGINT', () => {
     server.close();

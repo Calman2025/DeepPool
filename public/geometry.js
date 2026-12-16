@@ -1,4 +1,5 @@
 import * as T from './assets/three.js';
+import { landscape } from './scenery.js';
 import { rgb } from './materials.js';
 import { DOOR, THRESHOLD, STEPS, TREAD, DROP } from './exit.js';
 import { random, pad, clamp, DECK } from './levels.js';
@@ -204,6 +205,8 @@ export function room(scene, l, mat, halo) {
     concrete = 0xb7c2c0,
     steel = 0x888f91;
   const bright = 0xff9f50;
+  const wallHeight = l.channel ? 4.1 : H;
+  const chinese = ['hades', 'bamboo'].includes(l.id);
   for (const z of [3.2, -e - 3.2]) {
     const bank = z > 0 ? 6.4 : THRESHOLD;
     b.box(0, -0.24, (Math.sign(z) * bank) / 2 - (z > 0 ? 0 : e), w * 2 + 3, 1.1, bank, 2, 0xb1bfbb);
@@ -219,222 +222,256 @@ export function room(scene, l, mat, halo) {
     for (let x = -w + 1.55; x < w; x += 3.9) {
       b.box(x, 0.319, edge + dir * 2.87, 0.092, 0.018, 4.28, 2, 0x3e6661);
     }
-    if (z > 0) b.box(0, H * 0.5, z + 3.25, w * 2 + 2, H, 0.5, 1, concrete);
-    else {
+    if (z > 0) {
+      if (!l.channel) b.box(0, H * 0.5, z + 3.25, w * 2 + 2, H, 0.5, 1, concrete);
+    } else {
       for (const side of [-1, 1])
-        b.box(side * (1.74 + w / 2), H / 2, -e - DOOR - 0.32, w, H, 0.47, 1, concrete);
-      b.box(0, (H + 3.88) / 2, -e - DOOR - 0.32, 3.48, H - 3.88, 0.47, 1, concrete);
-    }
-  }
-  b.box(0, H, -e / 2, w * 2 + 1, 0.45, depth, 1, 0x6a7579);
-  for (let i = 0; i < 2; i++) {
-    const side = i * 2 - 1,
-      x = side * w;
-    b.box(x + side * 0.9, H / 2, -e / 2, 0.7, H, depth, 1, concrete);
-    b.box(x + side * 0.5, 1.1, -e / 2, 1, 3.1, depth, 2, brick === 2 ? 0x9aacbc : 0xb9c6ba);
-    b.box(x + side * 0.45, 2.18, -e / 2, 1.01, 0.25, depth, 2, 0x2f5755);
-    b.box(x + side * 0.4, 2.62, -e / 2, 1.34, 0.18, depth, 1, 0x899c9a);
-    for (let y of [3.2, 3.72])
-      b.pipe([x - 0.16 * side, y, 5], [x - 0.16 * side, y, -e - 6], 0.051, 3, rust);
-    for (let z = 4.5; z > -e - 6; z -= 2.2)
-      b.pipe([x - 0.16 * side, 2.62, z], [x - 0.16 * side, 3.77, z], 0.056, 3, rust);
-    for (let j = 0; j < 3; j++) {
-      const xx = side * (w - 3 - j * 0.68),
-        y = H - 1.8 - j * 0.27;
-      const radius = [0.42, 0.21, 0.24][j];
-      b.pipe([xx, y, 6], [xx, y, -e - 6], radius, 3, j === 0 ? 0xa19380 : steel, radius, 16);
-      for (let z = 4; z > -e - 6; z -= 4.5)
-        b.pipe([xx, y, z], [xx, y, z - 0.13], radius + 0.059, 3, 0xb3aaa1);
-    }
-    for (let z = 5.5; z > -e - 5; z -= 8) {
-      b.box(x - side * 0.67, H * 0.5, z, 1.47, H, 1.45, 1, concrete);
-      b.box(x - side * 0.67, 0.72, z, 1.63, 1.85, 1.66, 2, 0x75888a);
-      b.box(x - side * 0.67, 1.34, z, 1.65, 0.2, 1.69, 3, 0xc29067);
-      for (let y of [4.37, 6.22, H - 1.4]) b.box(x - side * 0.67, y, z, 1.53, 0.19, 1.53, 3, 0x787674);
-      const lx = x - side * 1.5;
-      b.box(lx, 2.95, z, 0.19, 0.51, 0.41, 3, steel);
-      b.box(lx - side * 0.13, 2.95, z, 0.12, 0.34, 0.24, 4, bright);
-      lamps.push([lx - side * 0.28, 2.95, z, 2.85, 0xff7d35]);
-      b.pipe([x - side * 1.25, H - 4, z], [x - side * 4.6, H - 0.7, z], 0.25, 1, concrete, 0.25, 5);
-      if (i === 0) b.box(0, H - 0.69, z, w * 2, 1.15, 0.76, 1, concrete);
-      for (let j = 0; j < 2; j++) {
-        const start = x - side * (1.63 + r());
-        b.rope(
-          [
-            [start, H - 1, z],
-            [start + side * r(), H - (3 + r() * 4), z - 3.7],
-            [start, H - 1, z - 8],
-          ],
-          0.021 + r() * 0.038,
-          3,
-          0x444744,
+        b.box(
+          side * (1.74 + w / 2),
+          wallHeight / 2,
+          -e - DOOR - 0.32,
+          w,
+          wallHeight,
+          0.47,
+          1,
+          concrete,
         );
-      }
-      if (z < 3 && z > -e) {
-        const px = x - side * 0.52;
-        for (let f of [-0.38, 0.38])
-          b.rope(
-            [
-              [px, 0, z - 3 + f],
-              [px, 2.82, z - 3 + f],
-              [px + side * 0.3, 3.1, z - 3 + f],
-              [x, 2.72, z - 3 + f],
-            ],
-            0.044,
-            3,
-            0xd1d3cc,
-          );
-        for (let j = 0; j < 9; j++)
-          b.pipe(
-            [px, 0.28 + j * 0.29, z - 3 - 0.38],
-            [px, 0.28 + j * 0.29, z - 3 + 0.38],
-            0.036,
-            3,
-            steel,
-          );
-      }
-      if (l.swamp) {
-        for (let j = 0; j < 25; j++) {
-          const a = r() * 2.5,
-            x0 = lx + side * (r() - 0.3),
-            zz = z + r() * 1.5;
-          b.rope(
-            [
-              [x0, 6, zz],
-              [x0 - side * a * 0.6, 4, zz + 1],
-              [x0 - side * a, 1.5 - r() * 2, zz],
-            ],
-            0.04 * r() + 0.012,
-            1,
-            0x667a3e,
-          );
-        }
-      }
-    }
-  }
-  // Overhead light wells and service trusses
-  for (let z = -4; z > -e - 6; z -= 14) {
-    const top = H - 1.42;
-    b.box(0, top, z, 6.24, 0.2, 3.36, 4, l.light);
-    for (let x = -3.2; x <= 3.3; x += 0.41) b.box(x, top - 0.16, z, 0.1, 0.14, 3.5, 3, 0x474c49);
-    for (let k = -1.7; k < 1.8; k += 0.43) b.box(0, top - 0.2, z + k, 6.5, 0.14, 0.1, 3, 0x555d5d);
-    lamps.push([0, top - 0.38, z, 11, l.light]);
-    for (let side of [-1, 1]) {
-      const x = side * 7.8;
-      b.box(x, H - 2.2, z, 1.08, 1.28, depth * 0.04, 1, 0x797f7a);
-      b.rope(
-        [
-          [x, H - 2.4, z],
-          [x * 0.6, H - 4.7, z - 0.6],
-          [0, H - 2.35, z - 0.7],
-        ],
-        0.05,
-        3,
-        0x443f3c,
+      b.box(
+        0,
+        (wallHeight + 3.88) / 2,
+        -e - DOOR - 0.32,
+        3.48,
+        wallHeight - 3.88,
+        0.47,
+        1,
+        concrete,
       );
-      if (l.n % 2 === 0) b.pipe([x, 5.4, z], [x, H, z], 0.39, 3, 0x655951);
-      for (const y of [7.25, 7.58])
-        b.pipe([side * 10, y, z], [side * 10, y, z - 13.98], 0.075, 3, rust);
-      b.box(side * 9, 7.1, z - 0.8, 2.13, 0.1, 0.36, 4, l.light);
-      lamps.push([side * 9, 7, z - 0.8, 3.8, l.light]);
     }
   }
-  // Stage-specific silhouettes stay above the jump envelope.
-  for (let z = -3.5; z > -e; z -= 10.5) {
-    for (const side of [-1, 1]) {
-      const wall = side * (w - 1.4);
-      if ([2, 3, 8].includes(l.n)) {
-        const x = wall - side * 0.82,
-          y = 5.45;
-        b.pipe([x, y, z + 2.82], [x, y, z - 2.82], 1.23, 3, 0xa28568, 1.23, 20);
-        for (const off of [-2.8, 2.8]) {
-          b.ball(x, y, z + off, 1.2, 1.21, 0.47, 3, 0x907a64, 0, 18);
-          b.pipe([x, y, z + off], [x, y, z + off + 0.14], 1.31, 3, steel, 1.31, 22);
-        }
-        b.rope(
-          [
-            [x, y, z],
-            [x - side * 1.7, y, z],
-            [x - side * 2.16, 6.35, z],
-            [x - side * 2.16, H, z],
-          ],
-          0.23,
-          3,
-          rust,
-        );
-        for (const dz of [-1.64, 1.64]) {
-          b.pipe([x, y, z + dz], [x, y, z + dz + 0.17], 1.27, 3, steel, 1.27, 20);
-          b.box(x, 4.25, z + dz, 3.2, 0.18, 0.38, 3);
-        }
-        if (l.n === 8)
-          for (let i = 0; i < 5; i++)
-            b.pipe(
-              [x - side * 1.29, y - 0.3, z - 1 + 0.36 * i],
-              [x - side * 1.29, y + 0.3, z - 1 + 0.36 * i],
-              0.042,
-              4,
-              0xff4822,
-            );
+  let signals = [];
+  if (l.channel) signals = landscape(scene, l, b, mat, lamps, r);
+  else industrial();
+  function industrial() {
+    b.box(0, H, -e / 2, w * 2 + 1, 0.45, depth, 1, 0x6a7579);
+    for (let i = 0; i < 2; i++) {
+      const side = i * 2 - 1,
+        x = side * w;
+      b.box(x + side * 0.9, H / 2, -e / 2, 0.7, H, depth, 1, concrete);
+      b.box(x + side * 0.5, 1.1, -e / 2, 1, 3.1, depth, 2, brick === 2 ? 0x9aacbc : 0xb9c6ba);
+      b.box(x + side * 0.45, 2.18, -e / 2, 1.01, 0.25, depth, 2, 0x2f5755);
+      b.box(x + side * 0.4, 2.62, -e / 2, 1.34, 0.18, depth, 1, 0x899c9a);
+      for (let y of [3.2, 3.72])
+        b.pipe([x - 0.16 * side, y, 5], [x - 0.16 * side, y, -e - 6], 0.051, 3, rust);
+      for (let z = 4.5; z > -e - 6; z -= 2.2)
+        b.pipe([x - 0.16 * side, 2.62, z], [x - 0.16 * side, 3.77, z], 0.056, 3, rust);
+      for (let j = 0; j < 3; j++) {
+        const xx = side * (w - 3 - j * 0.68),
+          y = H - 1.8 - j * 0.27;
+        const radius = [0.42, 0.21, 0.24][j];
+        b.pipe([xx, y, 6], [xx, y, -e - 6], radius, 3, j === 0 ? 0xa19380 : steel, radius, 16);
+        for (let z = 4; z > -e - 6; z -= 4.5)
+          b.pipe([xx, y, z], [xx, y, z - 0.13], radius + 0.059, 3, 0xb3aaa1);
       }
-      if ([4, 5, 9].includes(l.n)) {
-        const a = side * 1.48;
-        b.rope(
-          [
-            [wall, H - 1, z],
-            [wall * 0.67, 6, z],
-            [wall * 0.31, 5, z],
-            [a, 5.2, z],
-          ],
-          0.21,
-          3,
-          0x967b64,
+      for (let z = 5.5; z > -e - 5; z -= 8) {
+        b.box(x - side * 0.67, H * 0.5, z, 1.47, H, 1.45, 1, concrete);
+        b.box(x - side * 0.67, 0.72, z, 1.63, 1.85, 1.66, 2, 0x75888a);
+        b.box(x - side * 0.67, 1.34, z, 1.65, 0.2, 1.69, 3, 0xc29067);
+        for (let y of [4.37, 6.22, H - 1.4])
+          b.box(x - side * 0.67, y, z, 1.53, 0.19, 1.53, 3, 0x787674);
+        const lx = x - side * 1.5;
+        b.box(lx, 2.95, z, 0.19, 0.51, 0.41, 3, steel);
+        b.box(lx - side * 0.13, 2.95, z, 0.12, 0.34, 0.24, 4, bright);
+        lamps.push([lx - side * 0.28, 2.95, z, 2.85, 0xff7d35]);
+        b.pipe(
+          [x - side * 1.25, H - 4, z],
+          [x - side * 4.6, H - 0.7, z],
+          0.25,
+          1,
+          concrete,
+          0.25,
+          5,
         );
-        b.box(wall * 0.52, 5.12, z, Math.abs(wall) - 3.2, 0.24, 2.16, 3, 0xa4b4b8);
-        for (let off of [-1, 1]) {
-          b.pipe([wall, 6.34, z + off], [a, 6.34, z + off], 0.051, 3, steel);
-          for (let j = 2; j < 16; j += 1.65)
-            b.pipe([side * j, 5.17, z + off], [side * j, 6.34, z + off], 0.036, 3, steel);
-        }
-        for (const x of [wall, side * 3.45]) b.pipe([x, 5.12, z], [x, H, z], 0.067, 3, steel);
-        b.box(a * 1.4, 5.14, z + 1.16, 0.22, 0.22, 0.12, 4, 0xff7043);
-        lamps.push([a * 1.4, 5.14, z + 1.32, 1.35, 0xff692a]);
-      }
-      if (l.swamp) {
-        // Sagging overhead roots and fibrous hanging moss.
-        for (let i = 0; i < 5; i++) {
-          const xx = side * (1 + r() * 12),
-            endY = 3.75 + 4 * r(),
-            sz = z + i * 1.6;
+        if (i === 0) b.box(0, H - 0.69, z, w * 2, 1.15, 0.76, 1, concrete);
+        for (let j = 0; j < 2; j++) {
+          const start = x - side * (1.63 + r());
           b.rope(
             [
-              [wall, H - 1, sz],
-              [xx * 1.25, 8, sz - 0.64],
-              [xx, endY + 1, sz - 0.43],
-              [xx + 0.35, endY, sz],
+              [start, H - 1, z],
+              [start + side * r(), H - (3 + r() * 4), z - 3.7],
+              [start, H - 1, z - 8],
             ],
-            0.06 + r() * 0.11,
-            1,
-            0x635236,
+            0.021 + r() * 0.038,
+            3,
+            0x444744,
           );
-          for (let j = 0; j < 5; j++) {
-            const offset = r() * 0.54;
+        }
+        if (z < 3 && z > -e) {
+          const px = x - side * 0.52;
+          for (let f of [-0.38, 0.38])
             b.rope(
               [
-                [xx, endY + 1.13, sz],
-                [xx + offset, endY + 0.68, sz + 0.36],
-                [xx + offset - 0.2, endY - r() * 0.22, sz + 0.35],
+                [px, 0, z - 3 + f],
+                [px, 2.82, z - 3 + f],
+                [px + side * 0.3, 3.1, z - 3 + f],
+                [x, 2.72, z - 3 + f],
               ],
-              0.012 + r() * 0.032,
+              0.044,
+              3,
+              0xd1d3cc,
+            );
+          for (let j = 0; j < 9; j++)
+            b.pipe(
+              [px, 0.28 + j * 0.29, z - 3 - 0.38],
+              [px, 0.28 + j * 0.29, z - 3 + 0.38],
+              0.036,
+              3,
+              steel,
+            );
+        }
+        if (l.swamp) {
+          for (let j = 0; j < 25; j++) {
+            const a = r() * 2.5,
+              x0 = lx + side * (r() - 0.3),
+              zz = z + r() * 1.5;
+            b.rope(
+              [
+                [x0, 6, zz],
+                [x0 - side * a * 0.6, 4, zz + 1],
+                [x0 - side * a, 1.5 - r() * 2, zz],
+              ],
+              0.04 * r() + 0.012,
               1,
-              0x779339,
+              0x667a3e,
             );
           }
         }
-        for (let i = 0; i < 14; i++) {
-          const x = wall - side * r() * 0.45,
-            y = 0.6 + 1.25 * r(),
-            zk = z - r() * 3;
-          b.pipe([x, 0, zk], [x + r() * 0.45, y, zk + r() * 0.4], 0.033, 1, 0x85974c, 0.004, 4);
+      }
+    }
+    // Overhead light wells and service trusses
+    for (let z = -4; z > -e - 6; z -= 14) {
+      const top = H - 1.42;
+      b.box(0, top, z, 6.24, 0.2, 3.36, 4, l.light);
+      for (let x = -3.2; x <= 3.3; x += 0.41) b.box(x, top - 0.16, z, 0.1, 0.14, 3.5, 3, 0x474c49);
+      for (let k = -1.7; k < 1.8; k += 0.43)
+        b.box(0, top - 0.2, z + k, 6.5, 0.14, 0.1, 3, 0x555d5d);
+      lamps.push([0, top - 0.38, z, 11, l.light]);
+      for (let side of [-1, 1]) {
+        const x = side * 7.8;
+        b.box(x, H - 2.2, z, 1.08, 1.28, depth * 0.04, 1, 0x797f7a);
+        b.rope(
+          [
+            [x, H - 2.4, z],
+            [x * 0.6, H - 4.7, z - 0.6],
+            [0, H - 2.35, z - 0.7],
+          ],
+          0.05,
+          3,
+          0x443f3c,
+        );
+        if (l.original % 2 === 0) b.pipe([x, 5.4, z], [x, H, z], 0.39, 3, 0x655951);
+        for (const y of [7.25, 7.58])
+          b.pipe([side * 10, y, z], [side * 10, y, z - 13.98], 0.075, 3, rust);
+        b.box(side * 9, 7.1, z - 0.8, 2.13, 0.1, 0.36, 4, l.light);
+        lamps.push([side * 9, 7, z - 0.8, 3.8, l.light]);
+      }
+    }
+    // Stage-specific silhouettes stay above the jump envelope.
+    for (let z = -3.5; z > -e; z -= 10.5) {
+      for (const side of [-1, 1]) {
+        const wall = side * (w - 1.4);
+        if ([2, 3, 8].includes(l.original)) {
+          const x = wall - side * 0.82,
+            y = 5.45;
+          b.pipe([x, y, z + 2.82], [x, y, z - 2.82], 1.23, 3, 0xa28568, 1.23, 20);
+          for (const off of [-2.8, 2.8]) {
+            b.ball(x, y, z + off, 1.2, 1.21, 0.47, 3, 0x907a64, 0, 18);
+            b.pipe([x, y, z + off], [x, y, z + off + 0.14], 1.31, 3, steel, 1.31, 22);
+          }
+          b.rope(
+            [
+              [x, y, z],
+              [x - side * 1.7, y, z],
+              [x - side * 2.16, 6.35, z],
+              [x - side * 2.16, H, z],
+            ],
+            0.23,
+            3,
+            rust,
+          );
+          for (const dz of [-1.64, 1.64]) {
+            b.pipe([x, y, z + dz], [x, y, z + dz + 0.17], 1.27, 3, steel, 1.27, 20);
+            b.box(x, 4.25, z + dz, 3.2, 0.18, 0.38, 3);
+          }
+          if (l.original === 8)
+            for (let i = 0; i < 5; i++)
+              b.pipe(
+                [x - side * 1.29, y - 0.3, z - 1 + 0.36 * i],
+                [x - side * 1.29, y + 0.3, z - 1 + 0.36 * i],
+                0.042,
+                4,
+                0xff4822,
+              );
+        }
+        if ([4, 5, 9].includes(l.original)) {
+          const a = side * 1.48;
+          b.rope(
+            [
+              [wall, H - 1, z],
+              [wall * 0.67, 6, z],
+              [wall * 0.31, 5, z],
+              [a, 5.2, z],
+            ],
+            0.21,
+            3,
+            0x967b64,
+          );
+          b.box(wall * 0.52, 5.12, z, Math.abs(wall) - 3.2, 0.24, 2.16, 3, 0xa4b4b8);
+          for (let off of [-1, 1]) {
+            b.pipe([wall, 6.34, z + off], [a, 6.34, z + off], 0.051, 3, steel);
+            for (let j = 2; j < 16; j += 1.65)
+              b.pipe([side * j, 5.17, z + off], [side * j, 6.34, z + off], 0.036, 3, steel);
+          }
+          for (const x of [wall, side * 3.45]) b.pipe([x, 5.12, z], [x, H, z], 0.067, 3, steel);
+          b.box(a * 1.4, 5.14, z + 1.16, 0.22, 0.22, 0.12, 4, 0xff7043);
+          lamps.push([a * 1.4, 5.14, z + 1.32, 1.35, 0xff692a]);
+        }
+        if (l.swamp) {
+          // Sagging overhead roots and fibrous hanging moss.
+          for (let i = 0; i < 5; i++) {
+            const xx = side * (1 + r() * 12),
+              endY = 3.75 + 4 * r(),
+              sz = z + i * 1.6;
+            b.rope(
+              [
+                [wall, H - 1, sz],
+                [xx * 1.25, 8, sz - 0.64],
+                [xx, endY + 1, sz - 0.43],
+                [xx + 0.35, endY, sz],
+              ],
+              0.06 + r() * 0.11,
+              1,
+              0x635236,
+            );
+            for (let j = 0; j < 5; j++) {
+              const offset = r() * 0.54;
+              b.rope(
+                [
+                  [xx, endY + 1.13, sz],
+                  [xx + offset, endY + 0.68, sz + 0.36],
+                  [xx + offset - 0.2, endY - r() * 0.22, sz + 0.35],
+                ],
+                0.012 + r() * 0.032,
+                1,
+                0x779339,
+              );
+            }
+          }
+          for (let i = 0; i < 14; i++) {
+            const x = wall - side * r() * 0.45,
+              y = 0.6 + 1.25 * r(),
+              zk = z - r() * 3;
+            b.pipe([x, 0, zk], [x + r() * 0.45, y, zk + r() * 0.4], 0.033, 1, 0x85974c, 0.004, 4);
+          }
         }
       }
     }
@@ -442,10 +479,10 @@ export function room(scene, l, mat, halo) {
   // Two sliding steel leaves and an open passage through the back wall.
   const doors = [-1, 1].map((side) => {
     const leaf = new Batch();
-    leaf.box(0, 0, 0, 1.74, 3.54, 0.16, 3, 0x505c5e);
+    leaf.box(0, 0, 0, 1.74, 3.54, 0.16, chinese ? 0 : 3, chinese ? 0xba3321 : 0x505c5e);
     for (const y of [-0.79, 0.79]) {
       leaf.box(0, y, 0.085, 1.38, 1.28, 0.04, 3, 0x283b40);
-      leaf.box(0, y, 0.111, 1.23, 1.13, 0.025, 1, 0x4a5955);
+      leaf.box(0, y, 0.111, 1.23, 1.13, 0.025, chinese ? 0 : 1, chinese ? 0x981e13 : 0x4a5955);
       for (const h of [-0.67, 0.67]) {
         for (const v of [-0.61, 0.61]) leaf.ball(h, y + v, 0.118, 0.035, 0.035, 0.02, 3, steel);
       }
@@ -489,7 +526,7 @@ export function room(scene, l, mat, halo) {
   for (let a of [-1, 1]) {
     b.box(a * 1.76, 2.1, -e - DOOR + 0.45, 0.1, 3.53, 0.1, 4, 0xffb868);
     lamps.push([a * 1.77, 2.6, -e - 5.29, 4.1, 0xff8b42]);
-    for (let j = 0; j < 3; j++) {
+    for (let j = 0; j < (l.channel ? 0 : 3); j++) {
       b.box(a * (4.2 + j * 4.3), H * 0.5, -e - 5.85, 1.13, H, 0.51, 1, concrete);
       b.box(a * (4.2 + j * 4.3), 2.5, -e - 5.52, 0.18, 0.34, 0.17, 4, bright);
     }
@@ -499,12 +536,12 @@ export function room(scene, l, mat, halo) {
   sign.width = 512;
   sign.height = 128;
   const ctx = sign.getContext('2d');
-  ctx.fillStyle = '#0b2924';
+  ctx.fillStyle = chinese ? '#311411' : '#0b2924';
   ctx.fillRect(0, 0, 512, 128);
   ctx.font = 'bold 75px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#afffe4';
-  ctx.fillText('EXIT   /   ' + pad(l.n), 256, 92);
+  ctx.fillStyle = chinese ? '#ffd78c' : '#afffe4';
+  ctx.fillText(chinese ? '归 途' : 'EXIT   /   ' + pad(l.n), 256, 92);
   const map = new T.CanvasTexture(sign);
   map.colorSpace = T.SRGBColorSpace;
   const marker = new T.Mesh(new T.PlaneGeometry(3.1, 0.78), new T.MeshBasicMaterial({ map }));
@@ -541,7 +578,11 @@ export function room(scene, l, mat, halo) {
     const pos = shaft.geometry.attributes.position;
     for (let j = 0; j < pos.count; j++)
       pos.setX(j, pos.getX(j) * (j < 2 ? 0.7 : 1.22) + (j < 2 ? 0 : -4));
-    shaft.position.set(0, (H - 1.65) / 2, z);
+    shaft.position.set(
+      l.channel ? l.channel[Math.min(l.channel.length - 1, Math.round(-z * 2))].x : 0,
+      (H - 1.65) / 2,
+      z,
+    );
     scene.add(shaft);
   }
   const drops = new T.BufferGeometry(),
@@ -559,5 +600,5 @@ export function room(scene, l, mat, halo) {
     }),
   );
   scene.add(dust);
-  return { dust, doors };
+  return { dust, doors, signals };
 }

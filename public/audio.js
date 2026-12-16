@@ -45,6 +45,11 @@ export class Soundscape {
         'mouse',
         'baby',
         'cistern',
+        'chimes',
+        'wail',
+        'goblin',
+        'alien',
+        'wardens',
         'water',
         'wood0',
         'wood1',
@@ -58,12 +63,44 @@ export class Soundscape {
           const b = await (await fetch('./sound/' + file + '.mp3')).arrayBuffer();
           this.samples[file] = await c.decodeAudioData(b);
           if (file === 'mouse' || file === 'baby') this.levels[file] = envelope(this.samples[file]);
-          if (file === 'cistern') this.play(file, 0.25, 1, true);
+          if (file === 'cistern' && this.stage?.original)
+            this.bed = this.play(file, 0.115, 1, true);
         } catch {
           /* The game also works without audio output. */
         }
       }),
     );
+  }
+  // Only retain the current decoded music buffer. Old sources fade and release it.
+  async score(level) {
+    if (!this.ctx || this.stage?.id === level?.id) return;
+    this.stage = level;
+    this.silence();
+    const token = (this.scoreToken = Symbol());
+    const clock = this.ctx.currentTime;
+    if (this.track) {
+      this.track.gain.gain.setTargetAtTime(0, clock, 0.19);
+      this.track.s.stop(clock + 1.1);
+      this.track = null;
+    }
+    if (this.bed) {
+      this.bed.s.stop();
+      this.bed = null;
+    }
+    if (!level) return;
+    if (level.original) this.bed = this.play('cistern', 0.115, 1, true);
+    try {
+      const res = await fetch('./sound/score/' + level.id + '.mp3');
+      if (!res.ok) return;
+      const buffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
+      if (token !== this.scoreToken) return;
+      this.samples.score = buffer;
+      this.track = this.play('score', 0, 1, true, true);
+      delete this.samples.score;
+      this.track.gain.gain.setTargetAtTime(0.34, this.ctx.currentTime, 0.46);
+    } catch {
+      // Failure to decode one score must leave gameplay and effects intact.
+    }
   }
   async reloadVoice() {
     if (!this.ctx) return;
@@ -87,7 +124,11 @@ export class Soundscape {
     this.volume = +v;
     localStorage.poolVolume = v;
     if (this.master)
-      this.master.gain.setTargetAtTime(this.on ? this.volume * 0.012 : 0, this.ctx.currentTime, 0.025);
+      this.master.gain.setTargetAtTime(
+        this.on ? this.volume * 0.012 : 0,
+        this.ctx.currentTime,
+        0.025,
+      );
   }
   enable(on) {
     this.on = on;
@@ -131,6 +172,16 @@ export class Soundscape {
   }
   fx(key) {
     switch (key) {
+      case 'chimes':
+        this.play('chimes', 0.63, 1, false, false, this.chairPan || 0);
+        break;
+      case 'wail':
+        this.play('wail', 0.73, 0.94, false, false, this.chairPan || 0);
+        break;
+      case 'shove':
+        this.play('impact', 0.91, 1.16);
+        this.play('water', 0.34, 0.72);
+        break;
       case 'splash':
         this.play('water', 0.9, 0.88 + Math.random() * 0.18);
         break;
@@ -198,11 +249,27 @@ export class Soundscape {
     const dx = h.x - me.x,
       dz = h.z - me.z,
       d = Math.hypot(dx, dz);
+    if (this.stage?.hunterKind === 'bride') {
+      const a = this.stage.rest,
+        x = a.x - me.x,
+        z = a.z - me.z;
+      this.chairPan = (x * Math.cos(yaw) - z * Math.sin(yaw)) / Math.max(1, Math.hypot(x, z));
+    }
     if (me.wet && !me.down && h.mode === 'chase' && d < 13) {
       const v = 1 - d / 13;
-      if (!this.pant) this.pant = this.play('breath', 0.015, 1, true, true);
+      if (!this.pant) {
+        const kind = this.stage?.hunterKind;
+        const cry = kind === 'bride' ? 'wail' : kind;
+        this.pant = this.play(
+          this.samples[cry] && kind !== 'mouse' && kind !== 'doubao' ? cry : 'breath',
+          0.015,
+          1,
+          true,
+          true,
+        );
+      }
       if (this.pant) {
-        this.pant.gain.gain.setTargetAtTime(0.045 + v * v * 0.94, this.ctx.currentTime, 0.09);
+        this.pant.gain.gain.setTargetAtTime(0.081 + v * v * 0.72, this.ctx.currentTime, 0.09);
         this.pant.s.playbackRate.value = 0.8 + v * 0.62;
         this.pant.side.pan.value = Math.max(
           -1,

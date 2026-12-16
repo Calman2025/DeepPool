@@ -2,7 +2,7 @@ import { EXIT_TIME, DOOR, doorOpen, exitFade } from '../public/exit.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, spawn } from '../simulation.js';
-import { STEP, DECK, pose, nearest, chaseTime, distance } from '../public/levels.js';
+import { LEVELS, STEP, DECK, pose, nearest, chaseTime, distance } from '../public/levels.js';
 const steps = (w, n) => {
   for (let i = 0; i < n; i++) w.tick();
 };
@@ -21,19 +21,19 @@ function poolTest(level = 1) {
 function fall(p, x = 0, z = 1.37) {
   Object.assign(p, { x, z, y: -0.51, vy: -1, floor: null });
 }
-test('2–6 s by distance, stop on landing and dive, including a muddy exit', () => {
-  assert.equal(chaseTime(0, 55), 2);
-  assert.equal(chaseTime(63, 55), 6);
-  for (const level of [1, 6, 10]) {
+test('distance controls pursuit, landing ends pursuit including in swamp stages', () => {
+  assert.equal(chaseTime(0, 55), 0.32);
+  assert.equal(chaseTime(63, 55), 5.8);
+  for (const { n: level } of LEVELS.filter((l) => l.original)) {
     const { world: w, a, pool } = poolTest(level);
-    fall(a);
+    fall(a, 0, 3.02);
     w.tick();
     const h = pool.hunter;
     assert(a.wet);
     assert.equal(h.target, a.id);
-    assert(h.arrival - w.t <= 6 && h.arrival - w.t >= 2);
+    assert(h.arrival - w.t <= 6 && h.arrival - w.t >= 0.32);
     const original = distance(h, a);
-    steps(w, 120);
+    steps(w, 48);
     assert(distance(h, a) < original);
     command(w, a, 'input', { jump: true, x: 0, z: 0 });
     steps(w, 45);
@@ -56,12 +56,12 @@ test('concurrent swimmers get independent interception times', () => {
   fall(b, 0, 1.65);
   w.tick();
   assert(a.pursuer.arrival < b.pursuer.arrival);
-  steps(w, 119);
+  steps(w, 19);
   assert(!a.down);
   steps(w, 3);
   assert(a.down);
   assert(!b.down);
-  steps(w, 238);
+  steps(w, 348);
   assert(b.down);
 });
 test('downed crawler cannot jump ashore, can send SOS, uninterrupted 3s rescue restores nearest board', () => {
@@ -107,7 +107,7 @@ test('120s timeout and manual revive both reset to this level', () => {
   steps(w, 123);
   assert(a.down);
   const death = a.down;
-  steps(w, 7180);
+  steps(w, Math.floor((120 - (w.t - death)) / STEP) - 8);
   assert(a.down);
   assert(w.t - death < 120);
   steps(w, 30);
@@ -165,9 +165,9 @@ test('only a player behind may be called, decline and expiry free, exactly 3 acc
   command(w, a, 'invite', { id: b.id });
   assert(!b.invited);
 });
-test('exit crosses all 10 checkpoints, final screen and replay', () => {
+test('exit crosses all 16 checkpoints, final screen and replay', () => {
   const { world: w, a } = poolTest();
-  for (let n = 1; n <= 10; n++) {
+  for (let n = 1; n <= LEVELS.length; n++) {
     assert.equal(a.n, n);
     steps(w, 18);
     const end = w.pools[n - 1].l.end;
@@ -197,7 +197,7 @@ test('exit crosses all 10 checkpoints, final screen and replay', () => {
     assert(!a.exit);
   }
   assert(a.done);
-  assert.equal(a.n, 10);
+  assert.equal(a.n, LEVELS.length);
   command(w, a, 'replay');
   assert.equal(a.n, 1);
   assert(!a.done);
@@ -227,7 +227,8 @@ test('simultaneous touchdown allows one occupant, then releases the seat on take
   const { world: w, a, b, pool, log } = poolTest(1);
   const chip = pool.l.boards.find((b) => b.solo),
     pt = pose(chip, w.t);
-  for (const p of [a, b]) Object.assign(p, { x: pt.x, z: pt.z, y: DECK + 0.015, floor: null, vy: -6 });
+  for (const p of [a, b])
+    Object.assign(p, { x: pt.x, z: pt.z, y: DECK + 0.015, floor: null, vy: -6 });
   w.tick();
   assert.equal(a.floor, chip.id);
   assert.equal(b.floor, null);
@@ -277,43 +278,44 @@ test('summoning from an occupied single plank uses the nearest free stable platf
   assert(!pool.seats.has(chip.id));
 });
 
-test('all ten pools intercept at 2, 3, 4, 5 and 6 seconds, with no early hit', () => {
-  for (let level = 1; level <= 10; level++) {
-    for (const [scale, seconds] of [
-      [0, 2],
-      [0.25, 3],
-      [0.5, 4],
-      [0.75, 5],
-      [1, 6],
-    ]) {
-      const { world: w, a, pool, log } = poolTest(level);
-      const z = 1.37;
-      fall(a, 0, z);
-      const span = pool.l.end * scale;
-      // Use a diagonal across the pool for the full-length separation.
-      const dz = Math.min(span, pool.l.end - z - 0.5);
-      const dx = Math.sqrt(Math.max(0, span * span - dz * dz));
-      Object.assign(pool.hunter, { x: dx, z: z + dz });
+test('short pounce in every original pool, no early or duplicate hit', () => {
+  for (const { n } of LEVELS.filter((l) => l.original)) {
+    for (const d of [0, 2, 5, 8, 12]) {
+      const { world: w, a, pool, log } = poolTest(n);
+      const seconds = chaseTime(d, pool.l.end);
+      fall(a);
+      Object.assign(pool.hunter, { x: 0, z: 1.37 + d });
       w.tick();
       const start = w.t;
       assert(Math.abs(a.pursuer.arrival - start - seconds) < 1e-8);
-      steps(w, seconds * 60 - 1);
-      assert(a.wet && !a.down, 'intercepted before deadline');
+      steps(w, Math.ceil(seconds / STEP - 1e-8) - 1);
+      assert(!a.down);
       w.tick();
       assert(a.down);
-      assert(Math.abs(a.down - start - seconds) < 1e-8);
+      assert(Math.abs(a.down - start - seconds) < STEP);
+      steps(w, 12);
       assert.equal(log.filter(([, msg]) => msg.fx === 'caught').length, 1);
     }
   }
 });
-test('a last-moment water jump onto a platform still cancels a two-second pursuit', () => {
-  const { world: w, a, pool, log } = poolTest(1);
-  fall(a, 0, 1.37);
-  Object.assign(pool.hunter, { x: 0, z: 1.37 });
+test('a swimmer that closes in triggers a pounce sooner than the original deadline', () => {
+  const { world: w, a, pool } = poolTest();
+  fall(a);
   w.tick();
-  steps(w, 81);
+  const initial = a.pursuer.arrival;
+  a.x = pool.hunter.x;
+  a.z = pool.hunter.z;
+  steps(w, 22);
+  assert(a.down && a.down < initial);
+});
+test('a last-moment unassisted vertical jump onto the board stops the chase', () => {
+  const { world: w, a, pool, log } = poolTest();
+  fall(a, 0, 3.02);
+  Object.assign(pool.hunter, { x: 0, z: 8.02 });
+  w.tick();
+  steps(w, 20);
   command(w, a, 'input', { jump: true, x: 0, z: 0 });
-  steps(w, 38);
+  steps(w, 39);
   assert.equal(a.floor, 0);
   assert.equal(pool.hunter.mode, 'dive');
   steps(w, 30);

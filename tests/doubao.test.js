@@ -37,7 +37,9 @@ test('all 30 Doubao greetings trigger at close range and never replace the origi
   const w = new World(),
     p = w.add({ name: '玩家' });
   assert.equal(LINE, '你的胆子真是肥嘟嘟的');
-  for (let n = 1; n <= 10; n++) {
+  for (const {
+    l: { n },
+  } of w.pools.filter((pool) => pool.l.original)) {
     w.reset(p, n);
     const f = w.snapshot(p),
       speakers = f.critters.filter((a) => a.kind === 'doubao');

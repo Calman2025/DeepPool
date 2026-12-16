@@ -1418,3 +1418,10 @@ body.sideways {
     top: 24%;
   }
 }
+
+/* Keep the keyboard row and the level hint on separate baselines on short screens. */
+@media (pointer: fine) and (min-width: 701px) {
+  #lower {
+    bottom: max(13%, calc(var(--bottom) + 52px));
+  }
+}

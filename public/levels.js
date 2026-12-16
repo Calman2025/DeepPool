@@ -1,8 +1,8 @@
+import { makeChannel, windingBoards, section } from './channel.js';
 // Metres. Positive z points toward the far shore. The renderer maps z to -Z.
 export const STEP = 1 / 60,
   DECK = 0.31,
   RUN = 5.6,
-  SPRINT = 8.5,
   JUMP = 7.55,
   GRAVITY = 20;
 export const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
@@ -17,14 +17,46 @@ export function random(seed) {
 }
 const styles = [
   // Name, water, lights, wood tint, fog, visibility, clue
-  ['废弃泳馆', 0x0a535b, 0x9df5fc, 0xffdfbf, 0x204047, 66, '朝木板移动，看见青色落点圈就能跳。'],
+  [
+    '废弃泳馆',
+    0x0a535b,
+    0x9df5fc,
+    0xffdfbf,
+    0x204047,
+    66,
+    '推方向起跳，早松方向跳得近，落地松手停步。',
+  ],
   ['排水暗渠', 0x143e68, 0x97beff, 0xe9ebff, 0x1b324c, 59, '木板的间距变大了，留意起跳的位置。'],
-  ['锈蚀泵房', 0x4e281a, 0xffb56f, 0xf6b483, 0x45271e, 52, '有些木板会横移，落地后会带着你一起移动。'],
+  [
+    '锈蚀泵房',
+    0x4e281a,
+    0xffb56f,
+    0xf6b483,
+    0x45271e,
+    52,
+    '有些木板会横移，落地后会带着你一起移动。',
+  ],
   ['冷凝井', 0x154453, 0xb8edff, 0xb8d6ed, 0x1f3947, 46, '长木板会转动，尽量落在靠近中心的位置。'],
-  ['沉船仓', 0x203f37, 0xffd99b, 0xd9bc8c, 0x233831, 39, '有红色裂纹的木板会断裂，踩上后迅速跳开。'],
+  [
+    '沉船仓',
+    0x203f37,
+    0xffd99b,
+    0xd9bc8c,
+    0x233831,
+    39,
+    '有红色裂纹的木板会断裂，踩上后迅速跳开。',
+  ],
   ['泥沼池', 0x37451a, 0xd4e586, 0xc6d486, 0x30381b, 35, '泥沼会拖慢脚步，上板后等淤泥消退再跳。'],
-  ['毒雾温室', 0x0a3724, 0x8ae6bf, 0xb4caa6, 0x0c291f, 29, '在雾里找稳固的落脚点，避开沼泽和裂板。'],
-  ['血色蓄水厅', 0x500e17, 0xff8870, 0xe7aca4, 0x2c1016, 23, '看准青色落点圈，注意正在旋转的木板。'],
+  [
+    '毒雾温室',
+    0x0a3724,
+    0x8ae6bf,
+    0xb4caa6,
+    0x0c291f,
+    29,
+    '在雾里找稳固的落脚点，避开沼泽和裂板。',
+  ],
+  ['血色蓄水厅', 0x500e17, 0xff8870, 0xe7aca4, 0x2c1016, 23, '看准木板旋转的节奏，避开裂纹。'],
   [
     '断电深井',
     0x10182e,
@@ -34,8 +66,77 @@ const styles = [
     15,
     '只能看见近处的木板，用上方的方位标寻找出口。',
   ],
-  ['无光之渊', 0x061921, 0x89e3ed, 0xc2cfd2, 0x010407, 10.8, '最后一段水路。听清脚步声，保持朝向。'],
+  [
+    '无光之渊',
+    0x061921,
+    0x89e3ed,
+    0xc2cfd2,
+    0x010407,
+    10.8,
+    '最后一段水路。听清脚步声，保持朝向。',
+  ],
+
+  ['丛林水池', 0x243c22, 0xffdd92, 0xd3c598, 0x35452d, 43, '藤蔓后有动静。小心藏在水里的哥布林。'],
+  [
+    '外星世界',
+    0x112652,
+    0x98cfff,
+    0xc8bcff,
+    0x29204e,
+    58,
+    '沿蓝光闸门前进，别让水下的触须追上你。',
+  ],
+  ['地府水池', 0x460e12, 0xff9c75, 0xe7b69e, 0x471620, 47, '锁链响起时，黑白无常正向你索命。'],
+  [
+    '竹林深处',
+    0x0b3031,
+    0x8bc4ca,
+    0xd4b899,
+    0x14333a,
+    38,
+    '花轿无人抬。听见轿铃，等红帘掀起就跳开。',
+  ],
+  ['极夜冰窟', 0x104860, 0x95f6ff, 0xd6f2ff, 0x15384b, 37, '冰柱倒影下有暗流，当心转动的板。'],
+  [
+    '沉没教堂',
+    0x282037,
+    0xf3ac8a,
+    0xffdbb9,
+    0x291b30,
+    34,
+    '循钟声穿过拱廊，别在开裂的木板上停留。',
+  ],
 ];
+const names = [
+  'pool',
+  'drain',
+  'pump',
+  'well',
+  'wreck',
+  'marsh',
+  'glass',
+  'blood',
+  'outage',
+  'abyss',
+  'jungle',
+  'orbit',
+  'hades',
+  'bamboo',
+  'ice',
+  'nave',
+];
+const courses = {
+  // Length, half-width at the shores, bend offsets, pinch, lane count, difficulty, hunter, vista.
+  drain: [51, 8.65, [4.5, -3.6], 1.05, 2, 2, 'dragon'],
+  wreck: [58, 9.1, [-4.5, 4.2], 1.2, 2, 5, 'dragon'],
+  glass: [63, 8.8, [5.5, -4.6], 1.25, 2, 7, 'doubao'],
+  jungle: [49, 6.8, [-6.6, 4.8], 2.2, 1, 3, 'goblin', 0],
+  orbit: [56, 8.7, [4.5, -4], 0.8, 2, 4, 'alien', 1],
+  hades: [55, 7.5, [-4.2, 6.7], 2.9, 1, 5, 'wardens', 2],
+  bamboo: [52, 6.0, [5.3, -6.2], 2, 1, 3, 'bride', 3],
+  ice: [61, 6.6, [5.8, -4.4, 4.6], 2.5, 1, 6, 'frost'],
+  nave: [60, 9.6, [-3.8, 3.8], 0.65, 2, 7, 'keeper'],
+};
 // Outlines are in local x and forward z. Rendering, collision and nail placement
 // all read the same polygon, including the missing corners of the L and T.
 const profiles = {
@@ -198,12 +299,18 @@ function scatter(n, end, rand) {
   }
   return { points, paths };
 }
-export const LEVELS = styles.map(([name, water, light, wood, fog, range, hint], i) => {
-  const n = i + 1,
-    rand = random(13917 + n * 3214),
-    end = 33.7 + 4.43 * i,
-    half = 17.525;
-  const { points, paths } = scatter(n, end, rand);
+const templates = styles.map(([name, water, light, wood, fog, range, hint], i) => {
+  const id = names[i],
+    course = courses[id],
+    original = i < 10 ? i + 1 : null;
+  const n = course?.[5] ?? original,
+    rand = random(13917 + (i + 1) * 3214),
+    end = course?.[0] ?? 33.7 + 4.43 * i,
+    half = course?.[1] ?? 17.525;
+  const channel = course && makeChannel(end, half, course[2], course[3]);
+  const { points, paths } = channel
+    ? windingBoards(channel, course[4], rand)
+    : scatter(n, end, rand);
   const bag = [
     'beam',
     'broken',
@@ -245,12 +352,12 @@ export const LEVELS = styles.map(([name, water, light, wood, fog, range, hint], 
       !boards[id - 1]?.trap &&
       rand() < 0.13 + n * 0.027;
     const size = sizes[shape],
-      scale = solo || isBeam ? 1 : 1 - i * 0.012;
+      scale = solo || isBeam ? 1 : 1 - (n - 1) * 0.012;
     let w = pick(size[0], size[1]) * scale,
       d = pick(size[2], size[3]) * scale;
     if (id === 0) {
       w = 2.63;
-      d = 1.89;
+      d = 2.32;
     }
     if (id === 1) {
       w = 3.95;
@@ -262,7 +369,11 @@ export const LEVELS = styles.map(([name, water, light, wood, fog, range, hint], 
     const room = Math.min(
       p.z - 0.34,
       end - p.z - 0.34,
-      half - Math.abs(p.x) - 1.93,
+      ...(!channel
+        ? [half - Math.abs(p.x) - 1.93]
+        : channel.map(
+            (q) => Math.hypot(Math.max(0, q.half - Math.abs(q.x - p.x)), q.z - p.z) - 0.36,
+          )),
       ...points
         .filter((q) => q.id !== id)
         .map((q) => distance(q, p) - (boards[q.id]?.sweep ?? 1.6) - 0.23),
@@ -290,30 +401,59 @@ export const LEVELS = styles.map(([name, water, light, wood, fog, range, hint], 
       trap,
     });
   }
-  // Neighbours are physical jumps in any direction, including branch switches.
-  // Limit a connection by the worst combined displacement of both boards.
   for (const b of boards)
-    b.links = boards
-      .filter((q) => q !== b && distance(q, b) + q.move + b.move <= 6.35)
-      .map((q) => q.id);
-  // Leave enough open water around the idle character for both outstretched arms.
+    b.links = boards.filter((q) => q !== b && distance(q, b) <= 5.95).map((q) => q.id);
+  const hunterKind = course?.[6] ?? (n < 6 ? 'dragon' : n % 2 ? 'doubao' : 'mouse');
+  const bride = hunterKind === 'bride';
   let rest,
     score = -Infinity;
-  for (let x = -9; x <= 9; x += 0.5)
-    for (let z = end - 8; z <= end - 3; z += 0.5) {
-      const clearance = Math.min(...boards.map((b) => distance({ x, z }, b) - b.sweep));
-      const value = clearance - 0.11 * Math.abs(x - 4.8) - 0.04 * Math.abs(z - (end - 4.5));
+  const focus = bride ? end * 0.47 : channel ? end * 0.32 : end - 5;
+  for (let z = focus - 2.5; z <= focus + 2.5; z += 0.25) {
+    const q = section({ channel, half, end }, z);
+    for (let x = q.x - q.half + 1.8; x <= q.x + q.half - 1.8; x += 0.25) {
+      const clearance = Math.min(
+        ...boards.map((b) => distance({ x, z }, b) - b.sweep),
+        q.half - Math.abs(q.x - x),
+      );
+      const value =
+        Math.min(clearance, 3.2) -
+        0.14 * Math.abs(x - q.x - (channel ? -3 : 4.8)) -
+        0.1 * Math.abs(z - focus);
       if (value > score) {
         score = value;
         rest = { x, z };
       }
     }
-  const hunterKind = n < 6 ? 'dragon' : n % 2 ? 'doubao' : 'mouse';
+  }
+  const signs = channel
+    ? course[2].slice(0, 2).map((turn, i) => {
+        const z = (end * (i + 1)) / (course[2].length + 1);
+        const q = section({ channel, half, end }, z);
+        const side = Math.sign(turn);
+        const next = section({ channel, half, end }, z + 7);
+        return { x: q.x + side * (q.half - 0.78), z, angle: Math.atan2(next.x - q.x, 7) };
+      })
+    : [];
   return {
-    n,
+    id,
+    original,
+    stage: n,
+    channel,
+    signs,
+    sky: course?.[7],
     name,
     hunterKind,
-    hunterName: { dragon: '暗黑奶龙', mouse: '暗影鼠', doubao: '暗影豆包' }[hunterKind],
+    hunterName: {
+      dragon: '暗黑奶龙',
+      mouse: '暗影鼠',
+      doubao: '暗影豆包',
+      goblin: '哥布林',
+      alien: '异星潜伏者',
+      wardens: '黑白无常',
+      bride: '鬼新娘',
+      frost: '裂冰幽灵',
+      keeper: '守钟人',
+    }[hunterKind],
     water,
     light,
     wood,
@@ -325,9 +465,38 @@ export const LEVELS = styles.map(([name, water, light, wood, fog, range, hint], 
     paths,
     end,
     rest,
-    swamp: n === 6 || n === 7 || n === 10,
+    swamp: [6, 7, 10].includes(original),
   };
 });
+
+// The host chooses once per save directory. Stable scene IDs survive reordering.
+export function campaign(seed) {
+  const rng = random(seed);
+  const shuffle = (a) => {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const list = templates.slice(0, 10);
+  const extras = [...shuffle(templates.slice(10, 14)), ...shuffle(templates.slice(14))];
+  const slots = [
+    [2, 3],
+    [4, 5],
+    [6, 8],
+    [9, 11],
+    [12, 13],
+    [14, 15],
+  ];
+  for (const [i, [lo, hi]] of slots.entries())
+    list.splice(lo - 1 + Math.floor(rng() * (hi - lo + 1)), 0, extras[i]);
+  return list.map((l, i) => ({ ...l, n: i + 1 }));
+}
+export let LEVELS = campaign(13917);
+export function loadCampaign(seed) {
+  LEVELS = campaign(seed);
+}
 
 export function pose(b, t) {
   return {
@@ -400,5 +569,6 @@ export function nearest(pool, p, t, stableOnly = false) {
   }
   return best;
 }
-// The timer starts at water entry. Moving after that never extends it.
-export const chaseTime = (d, end) => 2 + 4 * clamp(d / end, 0, 1);
+// Fast close-range pounce, with time to swim back to a plank from far away.
+export const chaseTime = (d, end) =>
+  Math.min(5.8, 0.32 + Math.min(d, 8) * 0.135 + (Math.max(0, d - 8) * 4.4) / (end - 8));

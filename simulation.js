@@ -1,4 +1,6 @@
-import { planJump, touchdown, FOOT, WATER_JUMP, WATER_LINE } from './public/jump.js';
+import { confine } from './public/channel.js';
+import { bridalFlight, VEIL, STRIKE, RETURN } from './public/ambush.js';
+import { launch, touchdown, FOOT, WATER_JUMP, WATER_LINE } from './public/jump.js';
 import { onDoorway, DOOR, EXIT_TIME, exitPose } from './public/exit.js';
 import { populate, tickCompanions, companionsFrame } from './companions.js';
 import { lookOf, validLook } from './public/looks.js';
@@ -44,8 +46,9 @@ export function spawn(p, n, t, point = null) {
     slow: 0,
     jump: 0,
     aim: null,
-    target: null,
-    hold: null,
+    flight: null,
+    ambush: null,
+    ambushReady: true,
     exit: null,
     grace: 0,
     landing: 0,
@@ -69,7 +72,7 @@ export function startJump(p, t) {
 function startFall(p, pool, t, notify) {
   p.wet = true;
   p.y = WATER_LINE;
-  p.target = p.hold = null;
+  p.flight = null;
   p.vy = 0;
   p.grace = 0;
   notify(p, 'splash');
@@ -100,30 +103,32 @@ export function physics(p, pool, t, notify = () => {}) {
   const swimming = p.wet && p.y <= WATER_LINE && p.vy === 0;
   const ground = p.floor !== null;
   const takeoff = !p.down && p.jump > t && (ground || swimming || p.grace > t);
-  // Keep a held direction available for the next jump without running across
-  // a small plank on landing. Releasing or turning restores ordinary walking.
-  if (p.hold && (!m || u * p.hold.x + v * p.hold.z < 0.85 || !ground)) p.hold = null;
   if (takeoff) {
-    const plan = planJump(pool, p, p.aim, t);
+    p.flight = launch(p.aim, swimming, p.slow > t);
     p.jump = p.grace = 0;
-    p.hold = p.aim = null;
+    p.aim = null;
     p.floor = null;
     p.vy = swimming ? WATER_JUMP : JUMP;
-    Object.assign(p, plan);
+
     notify(p, swimming ? 'wash' : 'jump');
   } else if (ground || swimming || p.down) {
     const speed =
       (p.down ? 0.69 : swimming ? 2.65 : p.floor >= 0 ? 2.6 : RUN) * (p.slow > t ? 0.45 : 1);
     const a = (ground ? 65 : 17) * dt;
-    if (p.hold || stale || (ground && !m)) p.vx = p.vz = 0;
+    if (stale || (ground && !m)) p.vx = p.vz = 0;
     else {
       p.vx = moveTowards(p.vx, u * speed, a);
       p.vz = moveTowards(p.vz, v * speed, a);
     }
   }
+  if (p.flight && !p.down) {
+    const steer = stale ? 0 : p.flight.steering;
+    p.vx = p.flight.x + u * steer;
+    p.vz = p.flight.z + v * steer;
+  }
   const from = { x: p.x, y: p.y, z: p.z };
-  p.x = clamp(p.x + p.vx * dt, -l.half + 0.27, l.half - 0.27);
   p.z = clamp(p.z + p.vz * dt, p.down ? 0.32 : -4.8, p.down ? l.end - 0.32 : l.end + DOOR - 0.67);
+  p.x = confine(l, p.x + p.vx * dt, p.z);
   if (p.down) {
     p.y = -1.05;
     p.vy = 0;
@@ -131,21 +136,6 @@ export function physics(p, pool, t, notify = () => {}) {
   }
   let base = surface(pool, p, t, FOOT);
   const taken = (id) => pool.seats.has(id) && pool.seats.get(id) !== p.id;
-  if (
-    p.floor !== null &&
-    base === null &&
-    m &&
-    surface(pool, from, t, FOOT) === p.floor &&
-    planJump(pool, { ...p, ...from }, p.input, t).target
-  ) {
-    // Give a player aiming at a valid jump time to press the other control,
-    // especially on a one-person board. A broken board still drops immediately.
-    p.x = from.x;
-    p.z = from.z;
-    p.vx = p.vz = 0;
-    p.hold = { x: u, z: v };
-    base = p.floor;
-  }
   if (p.floor !== null && (base === null || taken(base))) {
     p.floor = null;
     p.grace = t + 0.09;
@@ -158,7 +148,7 @@ export function physics(p, pool, t, notify = () => {}) {
     // A foot entering the rim just after crossing may still catch the top lip.
     // Limit this to descending contact, never a swimmer underneath a plank.
     const lip = p.vy < -2 && from.y >= DECK - 0.1 && p.y < DECK;
-    if (base === null && crosses) {
+    if (base === null && crosses && p.vy < -2) {
       const hit = touchdown(pool, from, p, t);
       if (hit && !taken(hit.id)) {
         base = hit.id;
@@ -175,12 +165,11 @@ export function physics(p, pool, t, notify = () => {}) {
       if (p.vy < -2) {
         notify(p, 'land');
         p.landing = t;
-        p.hold = m && base >= 0 ? { x: u, z: v } : null;
       }
       p.y = DECK;
       p.vx = p.vy = p.vz = 0;
       p.wet = false;
-      p.target = null;
+      p.flight = null;
       p.floor = base;
       p.grace = 0;
     } else if (!p.wet && p.y < -0.42) {
@@ -188,13 +177,59 @@ export function physics(p, pool, t, notify = () => {}) {
     } else if (p.wet && p.y < WATER_LINE) {
       p.y = WATER_LINE;
       p.vy = 0;
-      p.target = null;
+      p.flight = null;
     }
   }
   if (p.floor !== null && p.floor >= 0 && l.boards[p.floor].trap && !pool.cracks.has(p.floor)) {
     pool.cracks.set(p.floor, t);
     notify(p, 'crack');
   }
+}
+// The chair is stationary. Each player can independently dodge the pass.
+function approachChair(p, pool, t, notify) {
+  const l = pool.l;
+  if (p.wet) return; // Hand the flight position to the water chase below.
+  if (p.down || p.exit || p.done) {
+    p.ambush = null;
+    return;
+  }
+  const d = distance(l.rest, p);
+  if (d > 10) p.ambushReady = true;
+  if (!p.ambush && p.ambushReady && d < 8.5) {
+    p.ambush = { start: t, x: p.x, z: p.z };
+    p.ambushReady = false;
+    notify(p, 'chimes');
+  }
+  const a = p.ambush;
+  if (!a) return;
+  const age = t - a.start;
+  if (age < VEIL) {
+    a.x = p.x;
+    a.z = p.z;
+  } else if (!a.launched) {
+    a.launched = true;
+    notify(p, 'wail');
+  }
+  if (
+    !a.hit &&
+    age >= STRIKE - 0.18 &&
+    age <= STRIKE + 0.12 &&
+    p.y < DECK + 0.92 &&
+    distance(p, bridalFlight(l, a, t)) < 1.16
+  ) {
+    // A hit hurls the victim off the board. No instant death on dry land.
+    const side = p.x > l.rest.x ? -1 : 1;
+    if (pool.seats.get(p.floor) === p.id) pool.seats.delete(p.floor);
+    p.floor = null;
+    p.y = DECK + 0.08;
+    p.vy = 3.7;
+    p.vx = side * 6.3;
+    p.vz = -3.4;
+    p.jump = p.grace = 0;
+    p.flight = null;
+    a.hit = true;
+    notify(p, 'shove');
+  } else if (age > RETURN) p.ambush = null;
 }
 function targetHunter(h, p, t, pool) {
   h.submerged = h.mode === 'deep' || h.mode === 'dive';
@@ -211,6 +246,8 @@ function dive(h, t) {
 export function updateHunters(pool, people, t, notify) {
   // One shared predator at rest. Simultaneous swimmers have independent deadlines.
   const main = pool.hunter;
+  const isBride = pool.l.hunterKind === 'bride';
+  if (isBride) for (const p of people) approachChair(p, pool, t, notify);
   if (main.target && !people.some((p) => p.id === main.target && p.wet && !p.down)) dive(main, t);
   for (const p of people) {
     if (!p.wet || p.down) {
@@ -222,12 +259,22 @@ export function updateHunters(pool, people, t, notify) {
     }
     if (!p.pursuer) {
       p.pursuer = main.target ? { ...main } : main;
+      if (isBride) {
+        const from = p.ambush ? bridalFlight(pool.l, p.ambush, t) : pool.l.rest;
+        p.pursuer.x = from.x;
+        p.pursuer.z = from.z;
+        p.ambush = null;
+      }
       targetHunter(p.pursuer, p, t, pool);
     }
     const h = p.pursuer;
+    // Swimming towards the hunter must shorten the pursuit too. Never extend it.
+    if (distance(h, p) < 6)
+      h.arrival = Math.min(h.arrival, t + chaseTime(distance(h, p), pool.l.end));
     const ratio = clamp(STEP / Math.max(STEP, h.arrival - t + STEP), 0, 1);
     h.x += (p.x - h.x) * ratio;
     h.z += (p.z - h.z) * ratio;
+    h.x = confine(pool.l, h.x, h.z, 0.65);
     // Ignore sub-nanosecond accumulation at exact 60 Hz tick boundaries.
     if (t + 1e-9 >= h.arrival) {
       p.down = t;
@@ -241,23 +288,26 @@ export function updateHunters(pool, people, t, notify) {
     }
   }
   if (main.mode === 'dive' && t - main.since > 2.35) {
-    main.mode = 'deep';
+    main.mode = isBride ? 'idle' : 'deep';
+    if (isBride) Object.assign(main, pool.l.rest);
     main.since = t;
   } else if (main.mode === 'deep' && t - main.since > 3) {
     const goal = {
       x: Math.sin(t * 0.155 + pool.l.n) * (pool.l.half - 3),
       z: pool.l.end * (0.55 + 0.34 * Math.sin(t * 0.09)),
     };
+    goal.x = confine(pool.l, goal.x, goal.z, 1.25);
     const rate = Math.min(1, (0.87 * STEP) / Math.max(0.01, distance(main, goal)));
     main.x += (goal.x - main.x) * rate;
     main.z += (goal.z - main.z) * rate;
+    main.x = confine(pool.l, main.x, main.z, 1.25);
   }
 }
 export class World {
-  constructor(save = () => {}, send = () => {}) {
+  constructor(save = () => {}, send = () => {}, levels = LEVELS) {
     this.t = 1;
     this.players = new Map();
-    this.pools = LEVELS.map(makePool);
+    this.pools = levels.map(makePool);
     this.save = save;
     this.send = send;
     this.uid = 0;
@@ -300,8 +350,6 @@ export class World {
       case 'input': {
         const real = (x) => (Number.isFinite(x) ? x : 0);
         p.inputAt = t;
-        // A quick up/down between two server ticks is still a deliberate release.
-        if (!real(msg.x) && !real(msg.z)) p.hold = null;
         p.input = {
           x: clamp(real(msg.x), -1, 1),
           z: clamp(real(msg.z), -1, 1),
@@ -433,7 +481,7 @@ export class World {
         p.input.yaw = next.yaw;
         Object.assign(p, { x: next.x, y: next.y, z: next.z });
         if (t - p.exit.start >= EXIT_TIME) {
-          if (p.n < LEVELS.length) {
+          if (p.n < this.pools.length) {
             this.reset(p, p.n + 1);
             sound(p, 'next');
           } else {
@@ -499,7 +547,7 @@ export class World {
           landing: q.landing,
           kick: q.kick || undefined,
           exit: q.exit || undefined,
-          target: q === p ? q.target : undefined,
+          ambush: q.ambush || undefined,
           yaw: q.input.yaw,
           wet: q.wet,
           floor: q.floor,

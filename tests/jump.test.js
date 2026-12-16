@@ -2,82 +2,71 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makePool, physics, spawn, startJump, World } from '../simulation.js';
 import { LEVELS, STEP, DECK, pose, toLocal, toWorld, surface, distance } from '../public/levels.js';
-import { FOOT, planJump, stickDirection, WATER_LINE } from '../public/jump.js';
+import { FOOT, launch, stickDirection, WATER_LINE } from '../public/jump.js';
 
-test('direction only: dead zone, hysteresis, axis stability and continuous diagonal aim', () => {
+test('dead zone, hysteresis, small angular corrections and full speed from light push', () => {
   assert.deepEqual(stickDirection(2, 9, 60), { x: 0, z: 0 });
-  assert.deepEqual(stickDirection(1, 13, 60, 0, 1), { x: 0, z: 1 });
-  assert.deepEqual(stickDirection(0, 7, 60, 0, 1), { x: 0, z: 0 });
-  for (const radius of [18, 25, 53, 60, 120]) {
-    assert.deepEqual(stickDirection(2, radius, 60), { x: 0, z: 1 });
-    const a = stickDirection(radius * 0.6, radius * 0.8, 60);
-    assert(Math.abs(a.x - 0.6) < 1e-7 && Math.abs(a.z - 0.8) < 1e-7);
+  assert.equal(stickDirection(0, 9, 60, 0, 1).z, 1);
+  assert.equal(stickDirection(0, 5, 60, 0, 1).z, 0);
+  assert(stickDirection(1, 18, 60, 0, 1).x > 0);
+  for (const r of [11, 18, 45, 60, 120]) {
+    const m = stickDirection(r * 0.6, r * 0.8, 60);
+    assert(Math.abs(m.x - 0.6) < 1e-8 && Math.abs(m.z - 0.8) < 1e-8);
+    assert(Math.abs(Math.hypot(m.x, m.z) - 1) < 1e-8);
   }
 });
 
-test('a release in the takeoff tick and turning the camera mid-air preserve the selected landing', () => {
+test('neither a landing coordinate nor a selected board is generated on input or jump', () => {
   const w = new World(),
     p = w.add({ name: '方向' });
   for (let i = 0; i < 20; i++) w.tick();
-  w.command(p, { type: 'input', x: 0, z: 0.3, jump: true });
+  w.command(p, { type: 'input', x: 0.2, z: 0.98, jump: true });
   w.command(p, { type: 'input', x: 0, z: 0 });
-  w.tick();
-  assert.equal(w.snapshot(p).roster[0].target.id, 0);
-  for (let i = 1; i < 45; i++) {
-    w.command(p, { type: 'input', x: 1, z: 0, yaw: Math.PI / 2 });
+  for (let i = 0; i < 45; i++) {
     w.tick();
+    assert(!('target' in w.snapshot(p).roster[0]));
   }
   assert.equal(p.floor, 0);
-  assert(distance(p, w.pools[0].l.boards[0]) < 1e-7);
+  assert(p.x > 0.76 && p.x < 0.8);
+  assert(Math.abs(p.z - 3.02) > 0.4);
 });
-
-test('slightly off-axis directions still select moving neighbours at all ten stages', () => {
-  for (const l of LEVELS) {
-    const pool = makePool(l);
-    for (const t of [1, 3.2, 8.13, 19.13, 23.1, 32, 43.3, 50.4]) {
-      for (const b of l.boards)
-        for (const id of b.links) {
-          const p = { ...pose(b, t), floor: b.id, y: DECK };
-          const q = pose(l.boards[id], t);
-          for (const sign of [-1, 1]) {
-            const yaw = Math.atan2(q.x - p.x, q.z - p.z) + (sign * Math.PI) / 20;
-            const plan = planJump(pool, p, { x: Math.sin(yaw), z: Math.cos(yaw) }, t);
-            assert.equal(plan.target?.id, id, 'level ' + l.n + ' board ' + id);
-          }
-        }
+test('mid-air input changes direction, a miss falls in, the world cannot select a board', () => {
+  const l = LEVELS[0],
+    pool = makePool(l);
+  for (const angle of [0, 0.43]) {
+    const p = { id: 1 };
+    spawn(p, l.n, 0);
+    p.input = { x: Math.sin(angle), z: Math.cos(angle) };
+    startJump(p, 1);
+    for (let j = 0; j < 58; j++) {
+      if (j === 14) p.input = { x: 1, z: 0 };
+      if (j === 36) p.input = { x: 0, z: 0 };
+      p.inputAt = 1 + j * STEP;
+      physics(p, pool, p.inputAt);
     }
+    assert(p.x > 0.74);
+    assert.equal(p.wet, !!angle);
+  }
+  assert.deepEqual(launch({ x: 0, z: 0.15 }, false, false), launch({ x: 0, z: 1 }, false, false));
+});
+test('holding direction continues through landing and walking off a ledge is possible', () => {
+  for (const jump of [true, false]) {
+    const p = { id: 6 },
+      pool = makePool(LEVELS[0]);
+    spawn(p, 1, 0);
+    p.input = { x: 0, z: 1 };
+    if (jump) startJump(p, 1);
+    for (let i = 0; i < 80; i++) {
+      p.inputAt = 1 + i * STEP;
+      physics(p, pool, p.inputAt);
+      if (jump && i === 44) assert.equal(p.floor, 0);
+    }
+    assert(p.wet);
+    assert.equal(p.floor, null);
   }
 });
-
-test('held direction stays on a one-person board, even across a stale heartbeat, then releases to walk', () => {
-  const l = LEVELS[3],
-    pool = makePool(l),
-    chip = l.boards[2],
-    from = l.boards[1];
-  const t = 8,
-    source = pose(from, t),
-    goal = pose(chip, t + 44 * STEP);
-  const p = { id: 1 };
-  spawn(p, l.n, 0, { ...pose(from, t - STEP), id: from.id });
-  const input = { x: goal.x - source.x, z: goal.z - source.z };
-  p.input = input;
-  p.inputAt = t;
-  startJump(p, t);
-  for (let i = 0; i < 120; i++) {
-    if (i >= 50) p.inputAt = t + i * STEP;
-    physics(p, pool, t + i * STEP);
-  }
-  assert.equal(p.floor, chip.id);
-  assert(distance(p, pose(chip, t + 119 * STEP)) < 1e-6);
-  p.input = { x: 0, z: 0 };
-  physics(p, pool, t + 120 * STEP);
-  p.input = input;
-  physics(p, pool, t + 121 * STEP);
-  assert(Math.hypot(p.vx, p.vz) > 0);
-});
-
 test('the swept foot catches a moving, spinning rim even if the final sample clears it', () => {
-  const l = LEVELS[8],
+  const l = LEVELS.find((l) => l.original === 9),
     pool = makePool(l);
   const b = l.boards.find((b) => b.spin && b.move && !b.trap);
   const t = 19,
@@ -107,7 +96,7 @@ test('the swept foot catches a moving, spinning rim even if the final sample cle
 });
 
 test('a late rim contact catches the lip, but swimming below it and a broken trap do not', () => {
-  const l = LEVELS[6],
+  const l = LEVELS.find((l) => l.original === 7),
     pool = makePool(l),
     b = l.boards.find((b) => b.trap),
     t = 5;
@@ -127,75 +116,45 @@ test('a late rim contact catches the lip, but swimming below it and a broken tra
   }
 });
 
-test('directed water jumps stop on the board even at short range and respect occupancy', () => {
+test('a neutral water jump only climbs a board directly overhead and checks occupancy', () => {
   for (const l of LEVELS) {
     const pool = makePool(l),
       chip = l.boards.find((b) => b.solo);
-    const p = { id: 2 };
-    spawn(p, l.n, 0);
-    const q = pose(chip, 4 + 37 * STEP);
-    Object.assign(p, {
-      x: q.x,
-      z: q.z - 1.1,
-      y: WATER_LINE,
-      wet: true,
-      floor: null,
-      input: { x: 0, z: 1 },
-    });
-    pool.seats.set(chip.id, 3);
-    assert.notEqual(planJump(pool, p, p.input, 4).target?.id, chip.id);
-    pool.seats.clear();
-    startJump(p, 4);
-    for (let i = 0; i < 66; i++) {
-      p.inputAt = 4 + i * STEP;
+    for (const [dx, taken] of [
+      [0, false],
+      [1.6, false],
+      [0, true],
+    ]) {
+      const p = { id: 8 };
+      spawn(p, l.n, 0);
+      const q = pose(chip, 4 + 37 * STEP);
+      Object.assign(p, { x: q.x + dx, z: q.z, y: WATER_LINE, wet: true, floor: null });
+      if (taken) pool.seats.set(chip.id, 12);
+      startJump(p, 4);
+      for (let i = 0; i < 39; i++) physics(p, pool, 4 + i * STEP);
+      assert.equal(p.floor, dx || taken ? null : chip.id);
+      assert.equal(p.wet, !!dx || taken);
+    }
+  }
+});
+test('direction release timing adjusts jump range continuously without changing stick power', () => {
+  let previous = 0;
+  for (const hold of [1, 10, 24, 42]) {
+    const p = { id: 1 },
+      pool = makePool(LEVELS[0]);
+    spawn(p, 1, 0);
+    p.input = { x: 0, z: 1 };
+    startJump(p, 1);
+    for (let j = 0; j < 45; j++) {
+      if (j === hold) p.input = { x: 0, z: 0 };
+      p.inputAt = 1 + j * STEP;
       physics(p, pool, p.inputAt);
     }
-    assert.equal(p.floor, chip.id);
-    assert(!p.wet);
-    assert(distance(p, pose(chip, p.inputAt)) < 1e-6);
+    assert.equal(p.floor, 0);
+    assert(p.z > previous);
+    previous = p.z;
   }
 });
-
-test('holding forward directly under a board climbs onto it instead of sailing past', () => {
-  const l = LEVELS[0],
-    pool = makePool(l),
-    b = l.boards[0],
-    p = { id: 4 };
-  spawn(p, l.n, 0);
-  Object.assign(p, {
-    x: b.x,
-    z: b.z + 0.22,
-    y: WATER_LINE,
-    wet: true,
-    floor: null,
-    input: { x: 0, z: 1 },
-  });
-  startJump(p, 1);
-  for (let i = 0; i < 45; i++) physics(p, pool, 1 + i * STEP);
-  assert.equal(p.floor, b.id);
-  assert(!p.wet);
-});
-
-test('aiming from the edge gives time to press jump and a broken board still drops the player', () => {
-  const l = LEVELS[0],
-    pool = makePool(l),
-    p = { id: 6 };
-  spawn(p, l.n, 0);
-  p.input = { x: 0, z: 1 };
-  for (let i = 0; i < 60; i++) {
-    p.inputAt = 1 + i * STEP;
-    physics(p, pool, p.inputAt);
-  }
-  assert.equal(p.floor, -1);
-  assert(p.hold);
-  startJump(p, 2);
-  for (let i = 0; i < 45; i++) physics(p, pool, 2 + i * STEP);
-  assert.equal(p.floor, 0);
-  pool.cracks.set(0, 2);
-  for (let i = 0; i < 30; i++) physics(p, pool, 2.75 + i * STEP);
-  assert(p.wet);
-});
-
 test('separate players can finish independently without teleporting spectators or spending a summon', () => {
   const w = new World(),
     a = w.add({ name: '甲', level: 2 }),

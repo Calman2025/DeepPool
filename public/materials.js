@@ -45,7 +45,7 @@ void main(){
 const solidFrag =
   common +
   `
-uniform sampler2D atlas;
+uniform sampler2D atlas,realm,faces;
 varying vec4 prop;
 varying vec2 UV;
 varying vec3 N;
@@ -62,6 +62,72 @@ void main(){
   if(!gl_FrontFacing)n=-n;
   vec2 tc=UV;
   vec3 a=dye;
+  // Foliage, stratified rock, engraved metal and woven silk.
+  if(k < -29.5) {
+    float id=floor(-k-29.5);
+    vec2 tile=vec2(mod(id,2.),1.-floor(id*.5));
+    vec3 tex=texture2D(faces,tile*.5+.005+clamp(UV,0.,1.)*.49).rgb;
+    float fade=smoothstep(-.04,.061,UV.x)*smoothstep(-.04,.059,1.-UV.x)
+        * smoothstep(-.12,.06,1.-UV.y)*smoothstep(-.12,.016,UV.y);
+    vec3 L=normalize(vec3(-.48,.92,.53)+.52*V);
+    float key=.32+.73*max(dot(n,L),0.);
+    float rim=pow(1.-clamp(dot(n,V),0.,1.),3.);
+    vec3 skin=mix(dye*.61,tex,fade);
+    float eyes=id<.5?.743:id<1.5?.834:id<2.5?.76:.811;
+    vec2 eyeUV=vec2((abs(UV.x-.50)-.245)/.068,(UV.y-eyes)/.049);
+    float core=exp(-dot(eyeUV,eyeUV)*.84);
+    vec3 fire=id<.5?vec3(.86,.087,.024):id>2.5?vec3(.87,.53,.043):vec3(.54,.57,.56);
+    vec3 color=skin*key+fire*core+tint*rim*.113+tint*.054*pow(max(dot(normalize(L+V),n),0.),48.);
+    gl_FragColor=vec4(haze(color),1.);return;
+  }
+  if(k < -20.5) {
+    vec3 sun=normalize(vec3(-.35,.82,-.37));
+    float facing=clamp(dot(V,n),0.,1.);
+    float edge=pow(1.-facing,3.);
+    float veins=texture2D(noiseMap,tc*vec2(.57,.12)).r;
+    float dust=texture2D(noiseMap,tc*1.96).r;
+    float photo=textureAt(tc,k < -22.5 ? 3.:1.).r;
+    if(k < -28.5){
+      float lit=pow(clamp(dot(n,V),0.,1.),1.3);
+      float bands=.72+.28*smoothstep(.0,.21,abs(sin(UV.y*52.)));
+      float shape=(.29+.86*lit)*bands*(.81+.24*veins);
+      gl_FragColor=vec4(haze((dye*shape+vec3(.41,.084,.018)*lit*lit)*(.97+.03*sin(clock*4.))),1.);
+      return;
+    }
+    if(k> -21.5){
+      float rib=cos(tc.x*123.+8.*tc.y)*.045+.18*exp(-abs(tc.x-.5)*90.);
+      float leaf=.38+.49*max(dot(n,sun),0.)+.26*max(dot(n,-sun),0.);
+      vec3 c=dye*leaf*(.57+veins*.67+dust*.2+rib);
+      c+=tint*(.15*edge+.14*pow(max(0.,dot(n,normalize(sun+V))),17.));
+      c*=mix(.36,1.,smoothstep(.15,2.,P.y));
+      gl_FragColor=vec4(haze(c),1.);return;
+    }
+    float crag=textureAt(tc*2.5+vec2(veins*.08,0.),1.).g;
+    vec3 normal=normalize(n+vec3(dust-.45,veins-.5,photo-.58)*(k< -22.5?.24:.8));
+    float f=max(dot(normal,normalize(sun+V)),0.);
+    float silver=pow(f,20.)+.33*pow(clamp(dot(normal,V),0.,1.),40.);
+    vec3 c=dye*(.31+.49*max(dot(sun,normal),0.)+.26*max(0.,dot(V,normal)))*(.35+photo*.51+crag*.56+veins*.17);
+    c+=tint*(.23*silver+.11*edge)*(.66+.38*veins);
+    if(k < -23.5) c+=.16*dye*(.44+.56*sin(90.*tc.x+.68*sin(tc.y*33.)))+.028*dust;
+    if(k < -24.5){
+      vec2 cell=k < -27.5 ? vec2(1.,0.) : k < -26.5 ? vec2(0.,0.) : k < -25.5 ? vec2(1.,1.):vec2(0.,1.);
+      vec2 sampleUV=k > -25.5 ? (P.xy+P.z*vec2(.42,.16))*.51 : tc;
+      if(k< -26.5 && k > -27.5) sampleUV*=vec2(2.,1.1);
+      vec3 tex=texture2D(realm,cell*.5+.007+fract(sampleUV)*.486).rgb;
+      float luminance=dot(tex,vec3(.27,.61,.12));
+      vec3 da=dFdx(P),db=dFdy(P);
+      vec3 gradient=dFdx(luminance)*cross(db,n)+dFdy(luminance)*cross(n,da);
+      float denom=dot(da,cross(db,n));
+      vec3 detail=normalize(n-sign(denom)*gradient*.009/max(.00001,abs(denom)));
+      float lighting=.21+.72*max(0.,dot(sun,detail))+.38*max(dot(V,detail),0.);
+      float highlight=pow(max(0.,dot(detail,normalize(V+sun))),21.);
+      vec3 base=tex*mix(vec3(.69),dye*1.4,.58);
+      if(k < -26.5 && k > -27.5)base=tex*vec3(1.2,.96,.92);
+      c=base*lighting+tint*(.19*highlight+.067*edge);
+    }
+    c*=mix(.42,1.,smoothstep(0.,.74,P.y));
+    gl_FragColor=vec4(haze(c),1.);return;
+  }
   if(k < -18.5) {
     float slit = smoothstep(.005, .012, abs(UV.x));
     vec3 light = mix(vec3(.12,.018,.012), dye, slit);
@@ -289,6 +355,10 @@ void main(){
   color+=vec3(1.,.47,.15)*lamps(P)*(.42+.5*slope.y);
   color+=tint*.13*max(ring,0.);
   color+=tint*.21*ripple*exp(-sq(local-1.3)*7.)*max(slope.y,0.);
+  if(stage==0.) {
+    color*=.87;
+    color+=.035*tint*max(0.,ray.y);
+  }
   if(stage>8.)color*=.76;
   gl_FragColor=vec4(haze(color),1.);
 }`;
@@ -333,14 +403,16 @@ export function waterNormals() {
   map.needsUpdate = true;
   return map;
 }
-export function surfaces(l, atlas, noise, reflection) {
+export function surfaces(l, atlas, noise, reflection, realm = atlas, faces = atlas) {
   const values = {
     atlas,
+    realm,
+    faces,
     noiseMap: noise,
     clock: 0,
     width: l.half,
     lengthZ: l.end,
-    stage: l.n,
+    stage: l.original || 0,
     tint: rgb(l.light),
     mist: rgb(l.fog),
     pigment: rgb(l.water),

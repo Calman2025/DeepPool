@@ -1,3 +1,4 @@
+import { spirits } from './spirits.js';
 import * as T from './assets/three.js';
 import { Batch } from './geometry.js';
 import { companion } from './characters.js';
@@ -22,6 +23,7 @@ function darken(rig, mouse) {
   });
 }
 export function hunter(mat, kind) {
+  if (spirits[kind]) return spirits[kind](mat);
   if (kind === 'dragon') return nailong(mat);
   const root = new T.Group(),
     mouse = kind === 'mouse';

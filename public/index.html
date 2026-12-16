@@ -112,7 +112,7 @@
         </form>
       </div>
       <footer><span data-icon="phones"></span>建议佩戴耳机体验</footer>
-      <div id="edition">V1.5.1</div>
+      <div id="edition">V1.6.0</div>
     </main>
     <main id="play" hidden>
       <canvas id="scene" tabindex="0" aria-label="深池游戏画面"></canvas>
@@ -130,7 +130,7 @@
           <div class="chapter">
             <strong id="level">01</strong>
             <div>
-              <small>关卡 <span>/ 10</span></small>
+              <small>关卡 <span id="stageCount">/ 16</span></small>
               <h2 id="location"></h2>
             </div>
           </div>
@@ -236,7 +236,7 @@
             </dd>
             <dt>瞄准与跳跃</dt>
             <dd>
-              摇杆只控制方向。朝目标移动，看见青色落点圈后按空格或点跳跃。起跳后可松手。持续按住同一方向会在板上停稳，能接着跳。松开再推即可走动。
+              方向和跳跃一起按。早松方向跳得近，持续推住跳得远，空中可以修正方向。摇杆轻推、推满的速度相同。落地后松手才能停住。
             </dd>
             <dt>单人板与缺口</dt>
             <dd>
@@ -244,8 +244,7 @@
             </dd>
             <dt>落水脱险</dt>
             <dd>
-              落水后，水中怪物将在 2–6
-              秒内追上你。游向木板再跳，靠近板边也能原地跳上去。沼泽会短暂减速，红裂纹木板会断。
+              离怪物越近，落水后被抓得越快。游到板下松开方向原地跳，也可以朝木板跳。红裂纹板会断，淤泥会短暂减速。竹林中听到轿铃，即使在板上也要躲开新娘。
             </dd>
             <dt>救援与召唤</dt>
             <dd>
@@ -329,7 +328,7 @@
           </div>
         </div>
         <div id="win" hidden>
-          <p>穿过十座水池，你终于听到了地面上的风声。</p>
+          <p>穿过十六座水池，你终于听到了地面上的风声。</p>
           <button id="again" class="primary">从第一关重玩</button
           ><button id="exit">返回登录界面</button>
         </div>

@@ -1,10 +1,11 @@
-import { stickDirection, planJump, WATER_LINE } from './jump.js';
+import { stickDirection } from './jump.js';
 import { exitFade, exitPose, DOOR } from './exit.js';
 import { LINE, Greetings } from './greeting.js';
 import { RecordingEditor, isHost } from './recording.js';
 import { Portrait } from './portrait.js';
 import { PALETTE, AVATARS, lookOf } from './looks.js';
-import { LEVELS, pad, clamp } from './levels.js';
+import { navigation } from './channel.js';
+import { LEVELS, loadCampaign, pad, clamp } from './levels.js';
 import { Soundscape } from './audio.js';
 import { PoolView } from './render.js';
 const $ = (id) => document.getElementById(id);
@@ -251,7 +252,8 @@ for (const emoji of ['👋', '🥰', '😂', '😭', '😱', '🥺', '😎', '�
 }
 function fitChat() {
   const vv = window.visualViewport;
-  const raised = vv && !rotated && chatting ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
+  const raised =
+    vv && !rotated && chatting ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
   $('talk').style.setProperty('--raised', raised + 'px');
 }
 window.visualViewport?.addEventListener('resize', fitChat);
@@ -364,6 +366,7 @@ function leave(reason = '') {
   resetInput();
   document.exitPointerLock?.();
   audio.silence();
+  audio.score(null);
   $('play').hidden = true;
   $('gate').hidden = false;
   $('menu').hidden = $('popup').hidden = $('toast').hidden = true;
@@ -413,6 +416,8 @@ function join(type) {
       leave(msg.message);
     }
     if (msg.type === 'ready') {
+      loadCampaign(msg.seed);
+      $('stageCount').textContent = '/ ' + LEVELS.length;
       clearTimeout(timeout);
       if (audio.ctx && audio.samples.doubao) audio.reloadVoice();
       playing = true;
@@ -722,9 +727,10 @@ function stickMove(e) {
   const started = !!(stickX || stickY) !== !!(move.x || move.z);
   stickX = move.x;
   stickY = move.z;
-  $('knob').style.transform = 'translate(' + stickX * rad * 0.59 + 'px,' + -stickY * rad * 0.59 + 'px)';
+  $('knob').style.transform =
+    'translate(' + stickX * rad * 0.59 + 'px,' + -stickY * rad * 0.59 + 'px)';
   stick.classList.toggle('moving', !!(stickX || stickY));
-  if (started || performance.now() - stamp > 32) input();
+  if (started || performance.now() - stamp > 15) input();
 }
 zone.onpointerdown = (e) => {
   if (stickId != null || chatting || me?.exit) return;
@@ -766,10 +772,13 @@ function hideTitle() {
   clearTimeout(titleTimer);
   $('stageTitle').hidden = true;
 }
+function chineseNumber(n) {
+  return (n >= 10 ? '十' : '') + ('一二三四五六七八九'[(n % 10) - 1] || '');
+}
 function showTitle(level) {
   hideTitle();
   unlock();
-  $('stageNumber').textContent = '第' + '一二三四五六七八九十'[level.n - 1] + '关';
+  $('stageNumber').textContent = '第' + chineseNumber(level.n) + '关';
   $('stageName').textContent = level.name;
   $('stageTitle').hidden = false;
   titleTimer = setTimeout(hideTitle, 3000);
@@ -885,7 +894,12 @@ function snapshot(data) {
     const q = frame.roster.find((o) => o.id === pendingInvite);
     if (q)
       $('invite').firstElementChild.textContent =
-        q.name + ' 召唤你前往第 ' + q.n + ' 关（' + Math.ceil(frame.invite.until - frame.t) + ' 秒）';
+        q.name +
+        ' 召唤你前往第 ' +
+        q.n +
+        ' 关（' +
+        Math.ceil(frame.invite.until - frame.t) +
+        ' 秒）';
   }
   $('death').hidden = !me.down;
   $('play').classList.toggle('down', !!me.down);
@@ -911,9 +925,9 @@ function snapshot(data) {
 }
 function hud(now, t) {
   const l = LEVELS[me.n - 1],
-    left = Math.hypot(me.x, l.end + DOOR - me.z);
+    { left, dx, dz } = navigation(l, me, DOOR);
   $('meters').textContent = '出口 ' + Math.ceil(left) + ' m';
-  const heading = Math.atan2(-me.x, l.end + DOOR - me.z) - yaw;
+  const heading = Math.atan2(dx, dz) - yaw;
   const off = Math.atan2(Math.sin(heading), Math.cos(heading));
   $('direction').style.left = 48 + clamp(off / 1.22, -1, 1) * 45 + '%';
   $('look').hidden =
@@ -932,7 +946,8 @@ function hud(now, t) {
     if (me.wet) {
       warning = '落水 · ' + l.hunterName + '正在靠近';
       hint = '靠近木板，起跳脱险';
-    } else if (crack) warning = '木板断裂，快跳！';
+    } else if (me.ambush && t - me.ambush.start < 1.25) warning = '轿铃响了 · 快躲开！';
+    else if (crack) warning = '木板断裂，快跳！';
     else if (frame.slow > t) warning = '淤泥减速 · ' + (frame.slow - t).toFixed(1) + ' 秒';
     if (me.floor === -2) hint = '走到中央的发光门前，沿楼梯下行';
     if (l.boards[me.floor]?.solo) hint = '单人板 · 仅容一人站立';
@@ -978,7 +993,7 @@ function tick(now) {
   const t = frame.t + clamp((now - received) * 0.001, 0, 0.125);
   yaw += dt * 1.98 * (keys.has('ArrowRight') - keys.has('ArrowLeft'));
   pitch = clamp(pitch + dt * 1.55 * (keys.has('ArrowUp') - keys.has('ArrowDown')), -1.32, 1.12);
-  if (now - stamp > 36) input();
+  if (now - stamp > 24) input();
   // Render between 20 Hz snapshots without extending movement during a stalled link.
   const lead = clamp(t - frame.t, 0, 0.051);
   const eye = { ...me, x: me.x + me.vx * lead, z: me.z + me.vz * lead, y: me.y + me.vy * lead };
@@ -991,16 +1006,6 @@ function tick(now) {
     $('blackout').style.opacity = exitFade(age);
   } else {
     $('blackout').style.opacity = clamp(1 - (now - fadeStart) / 720, 0, 1);
-  }
-  view.aim = me.target;
-  if (!me.exit && !me.down && !me.done && (me.floor !== null || (me.wet && me.y <= WATER_LINE))) {
-    const l = LEVELS[me.n - 1],
-      seats = new Map();
-    for (const q of frame.roster) {
-      if (q.id !== me.id && q.n === me.n && l.boards[q.floor]?.solo) seats.set(q.floor, q.id);
-    }
-    const pool = { l, cracks: new Map(frame.cracks), seats };
-    view.aim = planJump(pool, { ...eye, slow: frame.slow }, direction(), t).target;
   }
   view.greeting = greetings.update(frame, eye, t, yaw);
   view.draw(frame, eye, dt, t, yaw, pitch);
@@ -1034,5 +1039,6 @@ function tick(now) {
     quote.style.top = fits ? pt[1] + 'px' : view.height > view.width ? '70%' : '76%';
   }
   hud(now, t);
+  if (audio.on && audio.stage !== LEVELS[me.n - 1]) audio.score(LEVELS[me.n - 1]);
   audio.update(me, frame.hunter, now, yaw);
 }

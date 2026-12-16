@@ -1,7 +1,12 @@
+import { Atmosphere } from './atmosphere.js';
 import * as T from './assets/three.js';
-import { DECK, pose, LEVELS, clamp, toLocal, toWorld } from './levels.js';
+import { DECK, pose, LEVELS, clamp } from './levels.js';
 import { gradient, room, raft, V } from './geometry.js';
 import { doorOpen, DOOR } from './exit.js';
+import { horizon, waterGeometry, mist } from './scenery.js';
+import { confine } from './channel.js';
+import { bridalFlight, RETURN } from './ambush.js';
+import { sedan } from './spirits.js';
 import { hunter } from './hunter.js';
 import { avatar, companion } from './characters.js';
 import { surfaces, waterNormals } from './materials.js';
@@ -31,11 +36,22 @@ export class PoolView {
     this.target = new T.WebGLRenderTarget(512, 288);
     this.loader = new T.TextureLoader();
     this.atlas = this.loader.load('./assets/matter.png');
+    this.faces = this.loader.load('./assets/faces.png');
+    this.realm = this.loader.load('./assets/realm.png');
+    this.night = this.loader.load('./assets/night.png');
     this.atlas.anisotropy = Math.min(4, this.render.capabilities.getMaxAnisotropy());
     this.noise = waterNormals();
     this.glow = gradient('halo');
     this.shade = gradient('shade');
-    this.shared = new Set([this.atlas, this.noise, this.glow, this.shade]);
+    this.shared = new Set([
+      this.faces,
+      this.realm,
+      this.night,
+      this.atlas,
+      this.noise,
+      this.glow,
+      this.shade,
+    ]);
     this.pose = new T.Object3D();
     this.players = new Map();
     this.clock = 0;
@@ -74,34 +90,25 @@ export class PoolView {
     const l = (this.level = LEVELS[n - 1]);
     root.background = new T.Color(l.fog);
     root.fog = new T.Fog(root.background, 0.18 * l.range, l.range);
-    const { solid, water, uniforms } = surfaces(l, this.atlas, this.noise, this.target.texture);
+    const { solid, water, uniforms } = surfaces(
+      l,
+      this.atlas,
+      this.noise,
+      this.target.texture,
+      this.realm,
+      this.faces,
+    );
     this.uniforms = uniforms;
     this.solid = solid;
-    const { dust, doors } = room(root, l, solid, this.glow);
+    horizon(root, l, this.night);
+    const { dust, doors, signals } = room(root, l, solid, this.glow);
+    this.signals = signals;
+    if (l.sky != null) this.air = mist(root, l, this.noise);
+    else this.air = null;
     this.dust = dust;
     this.doors = doors;
     this.open = 0;
-    this.landingMark = new T.Mesh(
-      new T.PlaneGeometry(0.69, 0.69).rotateX(-Math.PI / 2),
-      new T.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        vertexShader: `varying vec2 v; void main(){ v=uv*2.-1.;
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-        fragmentShader: `varying vec2 v; void main(){
-          float r=length(v), d=abs(r-.72);
-          float ring=1.-smoothstep(.045,.074,d);
-          float dotMark=1.-smoothstep(.104,.135,r);
-          float glow=exp(-11.*d);
-          gl_FragColor=vec4(vec3(.20,.97,.87)+vec3(.58,.2,.2)*dotMark,
-            max(.52*glow, max(ring, dotMark))); }`,
-      }),
-    );
-    root.add(this.landingMark);
-    this.water = new T.Mesh(
-      new T.PlaneGeometry(l.half * 2, l.end + 0.4, 80, Math.ceil(l.end * 2.5)),
-      water,
-    );
+    this.water = new T.Mesh(waterGeometry(l), water);
     this.water.rotation.x = -Math.PI / 2;
     this.water.position.z = -l.end / 2;
     root.add(this.water);
@@ -125,6 +132,11 @@ export class PoolView {
     root.add(this.ao);
     this.beast = hunter(solid, l.hunterKind);
     root.add(this.beast);
+    this.chair = l.hunterKind === 'bride' ? sedan(solid) : null;
+    if (this.chair) root.add(this.chair);
+    this.facing = undefined;
+    this.depth = 0;
+    this.strikeAt = -100;
     this.drop = new T.BufferGeometry();
     this.drop.setAttribute('position', new T.BufferAttribute(new Float32Array(105 * 3), 3));
     this.droplets = new T.Points(
@@ -138,9 +150,11 @@ export class PoolView {
     if (type === 'splash' || type === 'wash') {
       this.splashAt = this.clock;
       this.splashPos =
-        this.third && this.lastMe ? V(this.lastMe.x, 0, -this.lastMe.z) : this.camera.position.clone();
+        this.third && this.lastMe
+          ? V(this.lastMe.x, 0, -this.lastMe.z)
+          : this.camera.position.clone();
     }
-    if (type === 'caught') this.strikeAt = this.clock;
+    if (type === 'caught' || type === 'shove') this.strikeAt = this.clock;
     if (type === 'land') this.lastLand = this.clock;
   }
   marker(width) {
@@ -259,7 +273,7 @@ export class PoolView {
     return [this.width * (p.x + 1) * 0.5, this.height * (1 - p.y) * 0.5];
   }
   draw(frame, me, dt, t, yaw, pitch) {
-    if (!this.scene || me.n !== this.level.n) this.build(me.n);
+    if (!this.scene || LEVELS[me.n - 1] !== this.level) this.build(me.n);
     this.clock = t;
     this.lastMe = me;
     this.frame++;
@@ -274,6 +288,7 @@ export class PoolView {
       l = this.level,
       u = this.uniforms;
     u.clock.value = t;
+    if (this.air) this.air.value = t;
     u.simple.value = this.fast ? 1 : 0;
     const snap = this.rev !== frame.revision;
     if (snap) this.rev = frame.revision;
@@ -286,16 +301,7 @@ export class PoolView {
     this.doors.forEach((leaf, i) => {
       leaf.position.x = (i * 2 - 1) * (0.87 + this.open * 1.76);
     });
-    this.landingMark.visible = !!this.aim && !me.exit;
-    if (this.landingMark.visible) {
-      // Show which spot on the plank will support the player at touchdown.
-      // Its future world coordinate may still be over open water right now.
-      const b = l.boards[this.aim.id];
-      const spot =
-        b && this.aim.at ? toWorld(toLocal(this.aim, pose(b, this.aim.at)), pose(b, t)) : this.aim;
-      this.landingMark.position.set(spot.x, DECK + 0.06, -spot.z);
-      this.landingMark.scale.setScalar(0.95 + 0.055 * Math.sin(t * 5));
-    }
+    this.signals.forEach((sign, i) => (sign.position.y = 1.88 + 0.12 * Math.sin(2.8 * t + i)));
     const grounded = me.floor !== null;
     this.step += dt * (grounded ? me.pace * 1.73 : 1);
     const stride = grounded ? clamp(me.pace / 5, 0, 1) * Math.sin(this.step) : 0;
@@ -320,11 +326,16 @@ export class PoolView {
       const boom = 3.04 - stairs * 0.65;
       const tilt = clamp(pitch - 0.19 + stairs * 0.12, -1.28, -0.03),
         back = Math.cos(tilt) * boom;
-      const x = clamp(me.x - Math.sin(yaw) * back, -l.half + 0.33, l.half - 0.33);
+
       const through = (me.exit && t - me.exit.start > 0.9) || me.done;
       const z = clamp(-me.z + Math.cos(yaw) * back, -l.end - DOOR + (through ? -10 : 0.62), 5.35);
+      const x = confine(l, me.x - Math.sin(yaw) * back, -z, 0.43);
       const base = me.y + (me.wet ? 1.54 : 1.33);
-      cam.position.set(x, Math.max(0.89 - stairs * 3, base - Math.sin(tilt) * boom) - dip * 0.08, z);
+      cam.position.set(
+        x,
+        Math.max(0.89 - stairs * 3, base - Math.sin(tilt) * boom) - dip * 0.08,
+        z,
+      );
       cam.rotation.set(
         tilt + shake * 0.06 * Math.sin(t * 39),
         -yaw,
@@ -332,6 +343,7 @@ export class PoolView {
         'YXZ',
       );
     }
+    if (l.channel) cam.position.x = confine(l, cam.position.x, -cam.position.z, 0.27);
     const cracks = new Map(frame.cracks);
     let active = 0;
     for (const b of l.boards) {
@@ -374,24 +386,57 @@ export class PoolView {
       dz = me.z - h.z;
     if (dist > 0.12 || this.facing === undefined) this.facing = Math.atan2(dx, -dz);
     const a = this.facing;
-    if (h.mode === 'idle' && dist < 4.7) emerge *= clamp((dist - 2.6) / 2.1, 0, 1);
-    const gap = chase ? Math.max(0, 3.15 - dist) : 0;
+    if (h.mode === 'idle' && dist < 2.7) emerge *= clamp((dist - 1.25) / 1.45, 0, 1);
+    // Keep moving through the final lunge instead of parking 3.15 m away.
+    const reach = l.original ? 1.56 : 0.76;
+    const lunge = chase ? clamp(1 - (h.arrival - t) / 0.16, 0, 1) : 0;
+    const gap = chase ? reach * clamp(1 - dist / 5, 0, 1) * (1 - 0.23 * lunge * lunge) : 0;
     const mx = h.x - Math.sin(a) * gap,
       mz = h.z + Math.cos(a) * gap;
     const hold = h.mode === 'dive' && !snap;
-    if (chase) this.depth = 0.74 + 0.47 * clamp((8 - dist) / 5, 0, 1);
+    if (chase)
+      this.depth =
+        (l.original ? 0.74 : 0.31) + (l.original ? 0.47 : 0.27) * clamp((8 - dist) / 5, 0, 1);
     else if (!hold) this.depth = 0;
     const swim = this.depth || 0;
     const bob = (emerge - 1) * 3.86 + 0.059 * Math.sin(t * 2.2) - swim;
     b.position.lerp(
       V(hold ? b.position.x : mx, bob, hold ? b.position.z : -mz),
-      snap ? 1 : 1 - Math.exp(-18 * dt),
+      snap ? 1 : 1 - Math.exp(-(chase ? 32 : 18) * dt),
     );
     b.visible = emerge > 0.045 && dist < l.range * 1.08;
     if (!hold) b.rotation.y = a;
     b.rotation.z = 0.026 * Math.sin(t * 1.6);
-    if (b.visible) b.animate(t, chase, dist, shake);
-    u.beast.value.set(b.position.x, b.position.z, emerge);
+    if (this.chair) {
+      const chair = this.chair;
+      chair.position.set(l.rest.x, 0.26 + 0.072 * Math.sin(t * 2.5), -l.rest.z);
+      chair.rotation.y = Math.atan2(-l.rest.x * 0.25, 1);
+      chair.rotation.z = 0.021 * Math.sin(1.76 * t);
+      const pass = me.ambush;
+      const flight = pass && t - pass.start < RETURN ? bridalFlight(l, pass, t) : null;
+      const wetChase = chase && h.target === me.id;
+      chair.animate(flight?.reveal ?? (wetChase ? 1 : 0), t);
+      b.visible = !!flight || wetChase || (hold && t - h.since < 0.64 && me.down);
+      if (flight) {
+        b.position.set(flight.x, flight.y, -flight.z);
+        b.rotation.set(
+          flight.tilt * 0.46,
+          Math.atan2(pass.x - l.rest.x, l.rest.z - pass.z),
+          0.11 * Math.sin(t * 7),
+          'YXZ',
+        );
+        b.scale.setScalar(0.43 + 0.37 * flight.reveal);
+      } else {
+        b.scale.setScalar(0.81);
+        b.rotation.x = 0;
+      }
+    }
+    if (b.visible) b.animate(t, chase || !!me.ambush, dist, shake);
+    u.beast.value.set(
+      b.visible || !this.chair ? b.position.x : l.rest.x,
+      b.visible || !this.chair ? b.position.z : -l.rest.z,
+      emerge,
+    );
     u.swimmer.value.set(me.x, -me.z);
     const delta = t - this.splashAt;
     u.ripple.value = clamp(1 - delta * 0.68, 0, 1) + (me.wet ? 0.42 : 0);
@@ -426,6 +471,7 @@ export class PoolView {
       this.water.visible = this.ao.visible = true;
       renderer.setRenderTarget(null);
     }
-    renderer.render(this.scene, cam);
+    if (this.fast) renderer.render(this.scene, cam);
+    else (this.atmosphere ??= new Atmosphere()).draw(renderer, this.scene, cam);
   }
 }
