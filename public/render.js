@@ -5,8 +5,7 @@ import { gradient, room, raft, V } from './geometry.js';
 import { doorOpen, DOOR } from './exit.js';
 import { horizon, waterGeometry, mist } from './scenery.js';
 import { confine } from './channel.js';
-import { bridalFlight, RETURN } from './ambush.js';
-import { sedan } from './spirits.js';
+import { sedan, drawProcession } from './wedding.js';
 import { hunter } from './hunter.js';
 import { avatar, companion } from './characters.js';
 import { surfaces, waterNormals } from './materials.js';
@@ -90,6 +89,12 @@ export class PoolView {
     const l = (this.level = LEVELS[n - 1]);
     root.background = new T.Color(l.fog);
     root.fog = new T.Fog(root.background, 0.18 * l.range, l.range);
+    const bamboo = l.hunterKind === 'bride';
+    if (bamboo && !this.wedding) {
+      this.wedding = this.loader.load('./assets/wedding.png');
+      this.wedding.anisotropy = this.atlas.anisotropy;
+      this.shared.add(this.wedding);
+    }
     const { solid, water, uniforms } = surfaces(
       l,
       this.atlas,
@@ -97,6 +102,7 @@ export class PoolView {
       this.target.texture,
       this.realm,
       this.faces,
+      bamboo ? this.wedding : null,
     );
     this.uniforms = uniforms;
     this.solid = solid;
@@ -132,7 +138,7 @@ export class PoolView {
     root.add(this.ao);
     this.beast = hunter(solid, l.hunterKind);
     root.add(this.beast);
-    this.chair = l.hunterKind === 'bride' ? sedan(solid) : null;
+    this.chair = bamboo ? sedan(solid) : null;
     if (this.chair) root.add(this.chair);
     this.facing = undefined;
     this.depth = 0;
@@ -141,7 +147,14 @@ export class PoolView {
     this.drop.setAttribute('position', new T.BufferAttribute(new Float32Array(105 * 3), 3));
     this.droplets = new T.Points(
       this.drop,
-      new T.PointsMaterial({ color: 0xcdffff, size: 0.042, transparent: true, opacity: 0.65 }),
+      new T.PointsMaterial({
+        color: 0xcdffff,
+        size: 0.093,
+        map: this.glow,
+        transparent: true,
+        opacity: 0.91,
+        depthWrite: false,
+      }),
     );
     this.droplets.frustumCulled = false;
     root.add(this.droplets);
@@ -154,7 +167,7 @@ export class PoolView {
           ? V(this.lastMe.x, 0, -this.lastMe.z)
           : this.camera.position.clone();
     }
-    if (type === 'caught' || type === 'shove') this.strikeAt = this.clock;
+    if (type === 'caught') this.strikeAt = this.clock;
     if (type === 'land') this.lastLand = this.clock;
   }
   marker(width) {
@@ -370,73 +383,11 @@ export class PoolView {
     }
     this.ao.count = active;
     this.ao.instanceMatrix.needsUpdate = true;
-    const h = frame.hunter,
-      b = this.beast;
-    const dist = Math.hypot(h.x - me.x, h.z - me.z);
-    let emerge =
-      h.mode === 'dive'
-        ? clamp(1 - (t - h.since - 0.48) / 1.77, 0, 1)
-        : h.mode === 'deep'
-          ? 0
-          : h.mode === 'chase' && h.submerged
-            ? clamp(0.2 + (t - h.since) * 1.7, 0, 1)
-            : 1;
-    const chase = h.mode === 'chase';
-    let dx = me.x - h.x,
-      dz = me.z - h.z;
-    if (dist > 0.12 || this.facing === undefined) this.facing = Math.atan2(dx, -dz);
-    const a = this.facing;
-    if (h.mode === 'idle' && dist < 2.7) emerge *= clamp((dist - 1.25) / 1.45, 0, 1);
-    // Keep moving through the final lunge instead of parking 3.15 m away.
-    const reach = l.original ? 1.56 : 0.76;
-    const lunge = chase ? clamp(1 - (h.arrival - t) / 0.16, 0, 1) : 0;
-    const gap = chase ? reach * clamp(1 - dist / 5, 0, 1) * (1 - 0.23 * lunge * lunge) : 0;
-    const mx = h.x - Math.sin(a) * gap,
-      mz = h.z + Math.cos(a) * gap;
-    const hold = h.mode === 'dive' && !snap;
-    if (chase)
-      this.depth =
-        (l.original ? 0.74 : 0.31) + (l.original ? 0.47 : 0.27) * clamp((8 - dist) / 5, 0, 1);
-    else if (!hold) this.depth = 0;
-    const swim = this.depth || 0;
-    const bob = (emerge - 1) * 3.86 + 0.059 * Math.sin(t * 2.2) - swim;
-    b.position.lerp(
-      V(hold ? b.position.x : mx, bob, hold ? b.position.z : -mz),
-      snap ? 1 : 1 - Math.exp(-(chase ? 32 : 18) * dt),
-    );
-    b.visible = emerge > 0.045 && dist < l.range * 1.08;
-    if (!hold) b.rotation.y = a;
-    b.rotation.z = 0.026 * Math.sin(t * 1.6);
+    const h = frame.hunter;
     if (this.chair) {
-      const chair = this.chair;
-      chair.position.set(l.rest.x, 0.26 + 0.072 * Math.sin(t * 2.5), -l.rest.z);
-      chair.rotation.y = Math.atan2(-l.rest.x * 0.25, 1);
-      chair.rotation.z = 0.021 * Math.sin(1.76 * t);
-      const pass = me.ambush;
-      const flight = pass && t - pass.start < RETURN ? bridalFlight(l, pass, t) : null;
-      const wetChase = chase && h.target === me.id;
-      chair.animate(flight?.reveal ?? (wetChase ? 1 : 0), t);
-      b.visible = !!flight || wetChase || (hold && t - h.since < 0.64 && me.down);
-      if (flight) {
-        b.position.set(flight.x, flight.y, -flight.z);
-        b.rotation.set(
-          flight.tilt * 0.46,
-          Math.atan2(pass.x - l.rest.x, l.rest.z - pass.z),
-          0.11 * Math.sin(t * 7),
-          'YXZ',
-        );
-        b.scale.setScalar(0.43 + 0.37 * flight.reveal);
-      } else {
-        b.scale.setScalar(0.81);
-        b.rotation.x = 0;
-      }
-    }
-    if (b.visible) b.animate(t, chase || !!me.ambush, dist, shake);
-    u.beast.value.set(
-      b.visible || !this.chair ? b.position.x : l.rest.x,
-      b.visible || !this.chair ? b.position.z : -l.rest.z,
-      emerge,
-    );
+      const target = h.target === me.id ? me : frame.roster.find((q) => q.id === h.target);
+      drawProcession(this.chair, this.beast, h, target, t, dt, u.beast.value);
+    } else this.drawHunter(h, me, t, dt, snap, shake);
     u.swimmer.value.set(me.x, -me.z);
     const delta = t - this.splashAt;
     u.ripple.value = clamp(1 - delta * 0.68, 0, 1) + (me.wet ? 0.42 : 0);
@@ -473,5 +424,46 @@ export class PoolView {
     }
     if (this.fast) renderer.render(this.scene, cam);
     else (this.atmosphere ??= new Atmosphere()).draw(renderer, this.scene, cam);
+  }
+  drawHunter(h, me, t, dt, snap, shake) {
+    const b = this.beast,
+      l = this.level;
+    const dist = Math.hypot(h.x - me.x, h.z - me.z);
+    let emerge =
+      h.mode === 'dive'
+        ? clamp(1 - (t - h.since - 0.48) / 1.77, 0, 1)
+        : h.mode === 'deep'
+          ? 0
+          : h.mode === 'chase' && h.submerged
+            ? clamp(0.2 + (t - h.since) * 1.7, 0, 1)
+            : 1;
+    const chase = h.mode === 'chase';
+    let dx = me.x - h.x,
+      dz = me.z - h.z;
+    if (dist > 0.12 || this.facing === undefined) this.facing = Math.atan2(dx, -dz);
+    const a = this.facing;
+    if (h.mode === 'idle' && dist < 2.7) emerge *= clamp((dist - 1.25) / 1.45, 0, 1);
+    // Keep moving through the final lunge instead of parking 3.15 m away.
+    const reach = l.original ? 1.56 : 0.76;
+    const lunge = chase ? clamp(1 - (h.arrival - t) / 0.16, 0, 1) : 0;
+    const gap = chase ? reach * clamp(1 - dist / 5, 0, 1) * (1 - 0.23 * lunge * lunge) : 0;
+    const mx = h.x - Math.sin(a) * gap,
+      mz = h.z + Math.cos(a) * gap;
+    const hold = h.mode === 'dive' && !snap;
+    if (chase)
+      this.depth =
+        (l.original ? 0.74 : 0.31) + (l.original ? 0.47 : 0.27) * clamp((8 - dist) / 5, 0, 1);
+    else if (!hold) this.depth = 0;
+    const swim = this.depth || 0;
+    const bob = (emerge - 1) * 3.86 + 0.059 * Math.sin(t * 2.2) - swim;
+    b.position.lerp(
+      V(hold ? b.position.x : mx, bob, hold ? b.position.z : -mz),
+      snap ? 1 : 1 - Math.exp(-(chase ? 32 : 18) * dt),
+    );
+    b.visible = emerge > 0.045 && dist < l.range * 1.08;
+    if (!hold) b.rotation.y = a;
+    b.rotation.z = 0.026 * Math.sin(t * 1.6);
+    if (b.visible) b.animate(t, chase, dist, shake);
+    this.uniforms.beast.value.set(b.position.x, b.position.z, emerge);
   }
 }

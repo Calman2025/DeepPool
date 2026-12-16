@@ -1,5 +1,5 @@
 import { confine } from './public/channel.js';
-import { bridalFlight, VEIL, STRIKE, RETURN } from './public/ambush.js';
+import { advanceProcession, startProcession, sinkProcession, SINK } from './public/ambush.js';
 import { launch, touchdown, FOOT, WATER_JUMP, WATER_LINE } from './public/jump.js';
 import { onDoorway, DOOR, EXIT_TIME, exitPose } from './public/exit.js';
 import { populate, tickCompanions, companionsFrame } from './companions.js';
@@ -27,7 +27,7 @@ export function makePool(l) {
     cracks: new Map(),
     critters: populate(l),
     seats: new Map(),
-    hunter: { ...l.rest, mode: 'idle', target: 0, since: 0 },
+    hunter: { ...l.rest, mode: l.hunterKind === 'bride' ? 'deep' : 'idle', target: 0, since: 0 },
   };
 }
 export function spawn(p, n, t, point = null) {
@@ -47,8 +47,7 @@ export function spawn(p, n, t, point = null) {
     jump: 0,
     aim: null,
     flight: null,
-    ambush: null,
-    ambushReady: true,
+    pursuer: null,
     exit: null,
     grace: 0,
     landing: 0,
@@ -185,51 +184,40 @@ export function physics(p, pool, t, notify = () => {}) {
     notify(p, 'crack');
   }
 }
-// The chair is stationary. Each player can independently dodge the pass.
-function approachChair(p, pool, t, notify) {
-  const l = pool.l;
-  if (p.wet) return; // Hand the flight position to the water chase below.
-  if (p.down || p.exit || p.done) {
-    p.ambush = null;
-    return;
+function caught(p, t, notify) {
+  p.down = t;
+  p.y = -1.05;
+  p.vy = 0;
+  p.jump = 0;
+  p.help = false;
+  notify(p, 'caught');
+}
+
+// Swimmers keep independent pursuits. Observers see the first active one,
+// even if the original swimmer has escaped or left the server.
+function updateProcessions(pool, people, t, notify) {
+  let first;
+  for (const p of people) {
+    if (!p.wet || p.floor !== null || p.down || p.done || p.exit) {
+      if (p.pursuer) sinkProcession(p.pursuer, t);
+      p.pursuer = null;
+      continue;
+    }
+    if (!p.pursuer) {
+      p.pursuer = startProcession(pool.l, p, t);
+      notify(p, 'suona');
+    }
+    const h = p.pursuer;
+    if (advanceProcession(pool.l, h, p, t, notify)) {
+      caught(p, t, notify);
+      sinkProcession(h, t);
+      p.pursuer = null;
+    } else first ??= h;
   }
-  const d = distance(l.rest, p);
-  if (d > 10) p.ambushReady = true;
-  if (!p.ambush && p.ambushReady && d < 8.5) {
-    p.ambush = { start: t, x: p.x, z: p.z };
-    p.ambushReady = false;
-    notify(p, 'chimes');
-  }
-  const a = p.ambush;
-  if (!a) return;
-  const age = t - a.start;
-  if (age < VEIL) {
-    a.x = p.x;
-    a.z = p.z;
-  } else if (!a.launched) {
-    a.launched = true;
-    notify(p, 'wail');
-  }
-  if (
-    !a.hit &&
-    age >= STRIKE - 0.18 &&
-    age <= STRIKE + 0.12 &&
-    p.y < DECK + 0.92 &&
-    distance(p, bridalFlight(l, a, t)) < 1.16
-  ) {
-    // A hit hurls the victim off the board. No instant death on dry land.
-    const side = p.x > l.rest.x ? -1 : 1;
-    if (pool.seats.get(p.floor) === p.id) pool.seats.delete(p.floor);
-    p.floor = null;
-    p.y = DECK + 0.08;
-    p.vy = 3.7;
-    p.vx = side * 6.3;
-    p.vz = -3.4;
-    p.jump = p.grace = 0;
-    p.flight = null;
-    a.hit = true;
-    notify(p, 'shove');
-  } else if (age > RETURN) p.ambush = null;
+  if (first) pool.hunter = first;
+  else if (pool.hunter.target) sinkProcession(pool.hunter, t);
+  else if (pool.hunter.mode === 'dive' && t - pool.hunter.since >= SINK)
+    pool.hunter = { ...pool.l.rest, mode: 'deep', target: 0, since: t };
 }
 function targetHunter(h, p, t, pool) {
   h.submerged = h.mode === 'deep' || h.mode === 'dive';
@@ -245,9 +233,8 @@ function dive(h, t) {
 }
 export function updateHunters(pool, people, t, notify) {
   // One shared predator at rest. Simultaneous swimmers have independent deadlines.
+  if (pool.l.hunterKind === 'bride') return updateProcessions(pool, people, t, notify);
   const main = pool.hunter;
-  const isBride = pool.l.hunterKind === 'bride';
-  if (isBride) for (const p of people) approachChair(p, pool, t, notify);
   if (main.target && !people.some((p) => p.id === main.target && p.wet && !p.down)) dive(main, t);
   for (const p of people) {
     if (!p.wet || p.down) {
@@ -259,12 +246,6 @@ export function updateHunters(pool, people, t, notify) {
     }
     if (!p.pursuer) {
       p.pursuer = main.target ? { ...main } : main;
-      if (isBride) {
-        const from = p.ambush ? bridalFlight(pool.l, p.ambush, t) : pool.l.rest;
-        p.pursuer.x = from.x;
-        p.pursuer.z = from.z;
-        p.ambush = null;
-      }
       targetHunter(p.pursuer, p, t, pool);
     }
     const h = p.pursuer;
@@ -277,19 +258,13 @@ export function updateHunters(pool, people, t, notify) {
     h.x = confine(pool.l, h.x, h.z, 0.65);
     // Ignore sub-nanosecond accumulation at exact 60 Hz tick boundaries.
     if (t + 1e-9 >= h.arrival) {
-      p.down = t;
-      p.y = -1.05;
-      p.vy = 0;
-      p.jump = 0;
-      p.help = false;
-      notify(p, 'caught');
+      caught(p, t, notify);
       dive(h, t);
       p.pursuer = null;
     }
   }
   if (main.mode === 'dive' && t - main.since > 2.35) {
-    main.mode = isBride ? 'idle' : 'deep';
-    if (isBride) Object.assign(main, pool.l.rest);
+    main.mode = 'deep';
     main.since = t;
   } else if (main.mode === 'deep' && t - main.since > 3) {
     const goal = {
@@ -326,7 +301,10 @@ export class World {
   release(p) {
     const seats = this.pools[p.n - 1].seats;
     if (seats.get(p.floor) === p.id) seats.delete(p.floor);
-    if (p.pursuer?.target === p.id) dive(p.pursuer, this.t);
+    if (p.pursuer?.target === p.id) {
+      if (this.pools[p.n - 1].l.hunterKind === 'bride') sinkProcession(p.pursuer, this.t);
+      else dive(p.pursuer, this.t);
+    }
     p.pursuer = null;
   }
   message(p, type, extra = {}) {
@@ -547,7 +525,6 @@ export class World {
           landing: q.landing,
           kick: q.kick || undefined,
           exit: q.exit || undefined,
-          ambush: q.ambush || undefined,
           yaw: q.input.yaw,
           wet: q.wet,
           floor: q.floor,

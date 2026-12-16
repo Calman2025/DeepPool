@@ -50,6 +50,9 @@ test(
         '/assets/realm.png',
         '/assets/faces.png',
         '/ambush.js',
+        '/wedding.js',
+        '/assets/wedding.png',
+        '/sound/suona.mp3',
         '/scenery.js',
         '/channel.js',
         '/spirits.js',
@@ -225,6 +228,44 @@ test(
       assert.equal(migrated.roster[0].color, 4);
     } finally {
       for (const s of clients) s.terminate();
+      srv.close();
+      fs.rmSync(dir, { force: true, recursive: true });
+    }
+  },
+);
+
+test(
+  'local bamboo trial accepts guests at the shuffled bamboo stage and creates no account',
+  { timeout: 8000 },
+  async () => {
+    const dir = fs.mkdtempSync(path.resolve('test-data-'));
+    const srv = start({ front: 0, back: 0, dir, host: '127.0.0.1', bamboo: true });
+    let socket;
+    try {
+      if (!srv.ui.listening) await once(srv.ui, 'listening');
+      const host = '127.0.0.1:' + srv.ui.address().port;
+      assert((await (await fetch('http://' + host + '/health')).json()).bamboo);
+      socket = new WebSocket('ws://' + host + '/link');
+      await once(socket, 'open');
+      socket.send(
+        JSON.stringify({ type: 'auth', mode: 'register', name: '测试登录', password: 'testpass' }),
+      );
+      const [err] = await once(socket, 'message');
+      assert.match(JSON.parse(err).message, /游客/);
+      const framePromise = new Promise((resolve) => {
+        socket.on('message', (buffer) => {
+          const data = JSON.parse(buffer);
+          if (data.type === 'frame') resolve(data);
+        });
+      });
+      socket.send(JSON.stringify({ type: 'auth', mode: 'guest' }));
+      const f = await framePromise;
+      assert.equal(srv.game.pools[f.roster[0].n - 1].l.id, 'bamboo');
+      assert.equal(f.hunter.mode, 'deep');
+      assert.equal(f.roster[0].wet, false);
+      assert.equal(fs.existsSync(path.join(dir, 'players.json')), false);
+    } finally {
+      socket?.terminate();
       srv.close();
       fs.rmSync(dir, { force: true, recursive: true });
     }

@@ -1,8 +1,10 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-title Deep Pool - 3800 + 3801
-echo Deep Pool 1.6.0
+title Deep Pool 1.7.0
+set "MODE="
+if /I "%~1"=="--bamboo" set "MODE=--bamboo"
+echo Deep Pool 1.7.0
 pushd "%~dp0" || goto folder_error
 if not exist "server.js" goto incomplete
 if not exist "package.json" goto incomplete
@@ -13,7 +15,7 @@ if exist ".\node.exe" set "RUNTIME=.\node.exe"
 "%RUNTIME%" -e "console.log('Node.js ' + process.version); process.exit(Number(parseInt(process.versions.node, 10) < 18))"
 if errorlevel 1 goto node_error
 echo 正在启动深池，请保持本窗口开启。
-"%RUNTIME%" server.js --open
+"%RUNTIME%" server.js --open %MODE%
 set "RESULT=%ERRORLEVEL%"
 echo.
 echo 游戏服务已退出，退出码 %RESULT%。如果启动失败，请查看上面的提示。

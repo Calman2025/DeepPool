@@ -46,6 +46,9 @@ const solidFrag =
   common +
   `
 uniform sampler2D atlas,realm,faces;
+#ifdef WEDDING
+uniform sampler2D wedding;
+#endif
 varying vec4 prop;
 varying vec2 UV;
 varying vec3 N;
@@ -62,6 +65,43 @@ void main(){
   if(!gl_FrontFacing)n=-n;
   vec2 tc=UV;
   vec3 a=dye;
+  #ifdef WEDDING
+  if(k < -33.5){
+    // Four separately unwrapped panels. Inset the borders to avoid mip bleed.
+    float id=floor(-k-33.5);
+    vec2 tile=vec2(mod(id,2.),1.-floor(id*.5));
+    vec3 silk=texture2D(wedding,tile*.5+.004+clamp(UV,0.,1.)*.492).rgb;
+    vec3 key=normalize(vec3(-.64,.86,.17)+.91*V);
+    vec3 halfDir=normalize(V+key);
+    float rim=pow(1.-clamp(dot(n,V),0.,1.),3.);
+    float gloss=clamp(dot(n,halfDir),0.,1.);
+    float light=.36+.61*max(dot(n,key),0.)+.22*max(0.,dot(n,V));
+    vec3 c;
+    if(id==2.) {
+      // Pale skin below the shadow cast by the veil.
+      float shade=1.-.66*smoothstep(.58,1.,UV.y);
+      vec3 skin=mix(silk,silk.bgr,.23)*vec3(1.,1.03,1.11);
+      c=(skin*light+.094*pow(gloss,39.))*shade;
+    } else if(id<4.) {
+      float thread=smoothstep(.13,.53,silk.g);
+      float shine=pow(gloss,19.);
+      c=silk*dye*(light+.24*thread)+vec3(1.,.68,.27)*thread*dye*0.85*(.34*shine+.19*rim);
+      c+=dye*(vec3(.16,.026,.022)*shine+tint*.085*rim);
+    } else if(id==4.) {
+      c=dye*(.73*light+.24*rim+.28*pow(gloss,10.))+vec3(1.,.86,.54)*.55*pow(gloss,50.);
+    } else if(id==5.) {
+      c=dye*light+tint*(.072*rim+.091*pow(gloss,26.));
+    } else if(id==6.) {
+      float veins=texture2D(noiseMap,UV*vec2(.7,.3)).r;
+      c=dye*(.7*light+.08+.12*veins)*vec3(.99,.96,1.03)+tint*(.105*rim+.08*pow(gloss,45.));
+    } else {
+      c=dye*light+vec3(.29,.12,.08)*pow(gloss,31.)+tint*.082*rim;
+    }
+    c*=mix(.51,1.,smoothstep(.0,.56,P.y));
+    gl_FragColor=vec4(haze(c),1.);
+    return;
+  }
+  #endif
   // Foliage, stratified rock, engraved metal and woven silk.
   if(k < -29.5) {
     float id=floor(-k-29.5);
@@ -340,11 +380,20 @@ void main(){
   vec3 body=pigment*(.35+.39*moss+strip*luminous*.72);
   body+=tint*exp(-abs(P.x-cameraPosition.x)*.5)*.042;
   vec2 trace=p-beast.xy+offset*3.;
+  #ifdef WEDDING
+  float wakeRadius=length(trace);
+  body*=1.-.71*beast.z*(1.-smoothstep(.63,1.64,wakeRadius));
+  float sheen=exp(-.62*wakeRadius)*beast.z;
+  float crest=exp(-sq(wakeRadius-1.19)*6.)*max(0.,ring+.21);
+  body+=vec3(.52,.067,.017)*sheen*(.61+max(0.,slope.y)*1.6);
+  body+=vec3(.42,.56,.53)*beast.z*crest;
+  #else
   float depth=length(trace*vec2(.88,.69));
   depth=min(depth,1.28*length((trace-vec2(0.,-1.67))*vec2(1.28,.89)));
   depth=min(depth,1.62*length(vec2(abs(trace.x)-1.81,trace.y)*vec2(1.36,.77)));
   float shadow=1.-smoothstep(1.2,2.35,depth);
   body*=1.-shadow*.86;
+  #endif
   // Narrow receding highlights below the far door and overhead grilles.
   float door=exp(-abs(ray.x+P.x/max(1.,lengthZ+5.9+P.y+P.z))*31.);
   float rake=pow(max(0.,dot(ray,normalize(vec3(.1,.32,-.95)))),128.);
@@ -403,11 +452,20 @@ export function waterNormals() {
   map.needsUpdate = true;
   return map;
 }
-export function surfaces(l, atlas, noise, reflection, realm = atlas, faces = atlas) {
+export function surfaces(
+  l,
+  atlas,
+  noise,
+  reflection,
+  realm = atlas,
+  faces = atlas,
+  wedding = null,
+) {
   const values = {
     atlas,
     realm,
     faces,
+    wedding,
     noiseMap: noise,
     clock: 0,
     width: l.half,
@@ -427,12 +485,14 @@ export function surfaces(l, atlas, noise, reflection, realm = atlas, faces = atl
   const uniforms = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }]));
   const solid = new T.ShaderMaterial({
     uniforms,
+    defines: wedding ? { WEDDING: 1 } : {},
     vertexShader: solidVert,
     fragmentShader: solidFrag,
     side: T.DoubleSide,
   });
   const water = new T.ShaderMaterial({
     uniforms,
+    defines: solid.defines,
     vertexShader: waterVert,
     fragmentShader: waterFrag,
   });

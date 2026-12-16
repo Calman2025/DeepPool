@@ -1,13 +1,12 @@
 // Original hunters. Coordinates are local to the actor, +Z faces the player.
 import * as T from './assets/three.js';
 import { Batch } from './geometry.js';
+import { bride } from './wedding.js';
 import { random, clamp } from './levels.js';
 
 const tau = Math.PI * 2,
   ink = 0x110f19,
-  gold = 0xe2a03c,
-  silk = 0xb41519,
-  pearl = 0xe8e1cb;
+  gold = 0xe2a03c;
 const sides = [-1, 1];
 function part(parent, b, mat, x = 0, y = 0, z = 0) {
   const mesh = b.mesh(mat);
@@ -44,9 +43,8 @@ function loft(b, rows, k, col, fold = 0, segments = 28) {
 // Model the brow ridge, eye sockets, bridge, lips and chin in head space.
 // Pores and makeup use a shared atlas. The back and temples taper into the scalp.
 function faceShape(batch, index) {
-  const monster = index === 3,
-    bride = index === 0;
-  const w = monster ? 0.635 : bride ? 0.243 : 0.273;
+  const monster = index === 3;
+  const w = monster ? 0.635 : 0.273;
   const h = monster ? 1.057 : 0.484;
   const x0 = monster ? 0.022 : 0.006;
   const v = [],
@@ -61,7 +59,7 @@ function faceShape(batch, index) {
   for (let i = 0; i <= rows; i++) {
     const t = (i / rows) * 1.52 - 0.42;
     const z = monster ? 0.071 : 0.049;
-    const jaw = Math.max(0.002, 1 - Math.pow(Math.max(0, (t - 0.32) / 0.78), bride ? 2.21 : 3.21));
+    const jaw = Math.max(0.002, 1 - Math.pow(Math.max(0, (t - 0.32) / 0.78), 3.21));
     const width = Math.sqrt(
       jaw * Math.max(0.002, 1 - Math.pow(Math.max(0, (0.254 - t) / 0.68), 2.33)),
     );
@@ -107,11 +105,7 @@ function faceShape(batch, index) {
   g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  batch.add(
-    g,
-    -30 - index,
-    monster ? 0x4c502d : bride ? 0xc3ada7 : index === 1 ? 0xb4a9a0 : 0x453f45,
-  );
+  batch.add(g, -30 - index, monster ? 0x4c502d : index === 1 ? 0xb4a9a0 : 0x453f45);
 }
 function fingers(b, s, x, y, z, tone) {
   b.ball(x, y, z, 0.14, 0.089, 0.21, -3, tone);
@@ -124,16 +118,16 @@ function fingers(b, s, x, y, z, tone) {
     b.pipe(d, [d[0], d[1] - 0.087, d[2] - 0.05], 0.019, -3, ink, 0.002, 6);
   }
 }
-function spectre(mat, bride, white) {
+function spectre(mat, white) {
   const root = new T.Group(),
     body = new Batch(),
     head = new Batch(),
     arms = [],
     tresses = [];
-  const cloth = bride ? silk : white ? 0xe1dfd4 : 0x181726;
-  const tone = bride ? 0xe6dece : white ? 0xd8d3bd : 0x7d7680;
-  const trim = bride ? gold : white ? ink : 0xc2b58a;
-  const rand = random(bride ? 883 : white ? 28 : 32);
+  const cloth = white ? 0xe1dfd4 : 0x181726;
+  const tone = white ? 0xd8d3bd : 0x7d7680;
+  const trim = white ? ink : 0xc2b58a;
+  const rand = random(white ? 28 : 32);
   loft(
     body,
     [
@@ -145,7 +139,7 @@ function spectre(mat, bride, white) {
       [1.85, 0.49, 0.18],
       [1.96, 0.12, 0.15],
     ],
-    bride ? -27 : -24,
+    -24,
     cloth,
     0.079,
     54,
@@ -195,7 +189,7 @@ function spectre(mat, bride, white) {
         [-0.13, 0.164, 0.16, 0.02, s * 0.133],
         [0.08, 0.16, 0.126],
       ],
-      bride ? -27 : -24,
+      -24,
       cloth,
       0.093,
       38,
@@ -235,91 +229,53 @@ function spectre(mat, bride, white) {
   }
   part(root, body, mat);
   head.ball(0, 0.08, -0.055, 0.291, 0.367, 0.284, -22, ink);
-  faceShape(head, bride ? 0 : white ? 1 : 2);
-  if (bride) {
-    head.ball(0, 0.4, -0.07, 0.29, 0.26, 0.21, -24, ink);
-    for (let j = -5; j <= 5; j++) {
-      const a = j * 0.251,
-        x = 0.338 * Math.sin(a),
-        z = 0.293 * Math.cos(a),
-        y = 0.24 + 0.17 * Math.cos(a);
-      head.pipe([x, 0.16, z - 0.023], [x, y + 0.084, z], 0.013, 3, gold, 0.008);
-      for (let i = 0; i < 6; i++) {
-        const angle = (i * tau) / 6;
-        head.ball(
-          x + Math.sin(angle) * 0.037,
-          y + Math.cos(angle) * 0.044,
-          z,
-          0.026,
-          0.041,
-          0.018,
-          -24,
-          j % 2 ? 0xe60c11 : gold,
-          angle,
-          8,
-        );
-      }
-      head.ball(x, y, z + 0.028, 0.021, 0.028, 0.023, 4, 0xffab2b);
-    }
-    for (const s of sides) {
-      head.pipe([s * 0.16, 0.27, 0.06], [s * 0.54, 0.5, 0.027], 0.033, 3, gold, 0.019);
-      for (let i = 0; i < 5; i++) {
-        const x = s * (0.294 + i * 0.047),
-          h = 0.37 + i * 0.027;
-        head.pipe([x, h, 0.153], [x, h - 0.38 - 0.067 * i, 0.153], 0.006, 3, gold);
-        for (let j = 0; j < 6; j++)
-          head.ball(x, h - j * 0.074, 0.153, 0.016, 0.02, 0.016, 3, pearl, 0, 7);
-        head.pipe([x, h - 0.4, 0.15], [x, h - 0.69, 0.15], 0.015, -24, silk, 0.037);
-      }
-    }
-  } else {
+  faceShape(head, white ? 1 : 2);
+  loft(
+    head,
+    [
+      [0.215, 0.368, 0.316],
+      [0.315, 0.331, 0.289],
+      [1.03, 0.236, 0.213],
+      [1.091, 0.059, 0.051],
+    ],
+    -24,
+    cloth,
+    0.018,
+  );
+  head.pipe([0, 0.204, 0], [0, 0.254, 0], 0.381, -24, trim, 0.395, 20);
+  for (let i = 0; i < 4; i++) {
+    const y = 0.383 + i * 0.142;
+    head.box(0, y, 0.291 - 0.015 * i, 0.096, 0.095, 0.007, -24, trim, null, 0.78);
+  }
+  if (white)
     loft(
       head,
       [
-        [0.215, 0.368, 0.316],
-        [0.315, 0.331, 0.289],
-        [1.03, 0.236, 0.213],
-        [1.091, 0.059, 0.051],
+        [-0.618, 0.025, 0.011, 0.24],
+        [-0.51, 0.058, 0.024, 0.32],
+        [-0.28, 0.061, 0.021, 0.29],
+        [-0.213, 0.056, 0.019, 0.259],
       ],
       -24,
-      cloth,
-      0.018,
+      0x853c39,
     );
-    head.pipe([0, 0.204, 0], [0, 0.254, 0], 0.381, -24, trim, 0.395, 20);
-    for (let i = 0; i < 4; i++) {
-      const y = 0.383 + i * 0.142;
-      head.box(0, y, 0.291 - 0.015 * i, 0.096, 0.095, 0.007, -24, trim, null, 0.78);
-    }
-    if (white)
-      loft(
-        head,
-        [
-          [-0.618, 0.025, 0.011, 0.24],
-          [-0.51, 0.058, 0.024, 0.32],
-          [-0.28, 0.061, 0.021, 0.29],
-          [-0.213, 0.056, 0.019, 0.259],
-        ],
-        -24,
-        0x853c39,
-      );
-    const chain = new Batch();
-    for (let i = 0; i < 21; i++) {
-      const u = i / 20;
-      chain.add(
-        new T.TorusGeometry(0.074, 0.014, 6, 12)
-          .scale(0.86, 1.5, 1)
-          .rotateY(i % 2 ? 1.26 : 0.27)
-          .translate(
-            (white ? 1 : -1) * (0.27 + 0.27 * u),
-            -1.07 - i * 0.074,
-            1 + 0.14 * Math.sin(u * 4),
-          ),
-        -23,
-        0x968366,
-      );
-    }
-    arms[white ? 1 : 0].add(chain.mesh(mat));
+  const chain = new Batch();
+  for (let i = 0; i < 21; i++) {
+    const u = i / 20;
+    chain.add(
+      new T.TorusGeometry(0.074, 0.014, 6, 12)
+        .scale(0.86, 1.5, 1)
+        .rotateY(i % 2 ? 1.26 : 0.27)
+        .translate(
+          (white ? 1 : -1) * (0.27 + 0.27 * u),
+          -1.07 - i * 0.074,
+          1 + 0.14 * Math.sin(u * 4),
+        ),
+      -23,
+      0x968366,
+    );
   }
+  arms[white ? 1 : 0].add(chain.mesh(mat));
   const face = part(root, head, mat, 0, 2.26, 0.086);
   root.animate = (t, chase, dist, shock) => {
     const lift = chase ? 1 : 0;
@@ -336,7 +292,7 @@ function spectre(mat, bride, white) {
 }
 function wardens(mat) {
   const root = new T.Group(),
-    pair = [spectre(mat, false, false), spectre(mat, false, true)];
+    pair = [spectre(mat, false), spectre(mat, true)];
   root.add(...pair);
   root.animate = (t, chase, dist, shock) => {
     pair.forEach((a, i) => {
@@ -347,71 +303,6 @@ function wardens(mat) {
       a.rotation.x = chase ? 0.24 : 0.05;
       a.animate(t + i, chase, dist, shock);
     });
-  };
-  return root;
-}
-export function sedan(mat) {
-  const root = new T.Group(),
-    b = new Batch(),
-    curtains = [],
-    charms = [];
-  for (const s of sides) {
-    b.pipe([s * 0.89, 0.31, -2.01], [s * 0.89, 0.31, 2.01], 0.064, -23, 0x591d0e, 0.064, 12);
-    for (const end of sides) {
-      b.pipe([s * 0.89, 0.31, end * 1.95], [s * 0.89, 0.31, end * 2.05], 0.077, 3, gold);
-      b.pipe([s * 0.81, 0.24, end * 0.81], [s * 0.81, 2.14, end * 0.81], 0.069, -24, 0x9c1013);
-      const a = new Batch();
-      a.pipe([0, 0, 0], [0, -0.29, 0], 0.011, 3, gold);
-      a.ball(0, -0.43, 0, 0.116, 0.17, 0.116, -29, 0xff4814);
-      a.pipe([0, -0.54, 0], [0, -0.86, 0], 0.026, -24, silk, 0.055);
-      charms.push(part(root, a, mat, s * 1.13, 2.46, end * 1.13));
-    }
-    b.box(s * 0.79, 1.22, 0, 0.072, 1.68, 1.61, -27, 0xa40c12);
-    for (let i = -3; i <= 3; i++) b.box(s * 0.846, 1.53, i * 0.167, 0.033, 0.62, 0.055, 3, gold);
-    for (let j = 0; j < 3; j++) b.box(s * 0.849, 1.24 + j * 0.3, 0, 0.042, 0.038, 1.47, 3, gold);
-    const curtain = new Batch();
-    for (let j = 0; j < 11; j++) {
-      const x = s * (0.046 + j * 0.072),
-        z = 0.028 * Math.cos(j * 1.87),
-        h = 1.66 - 0.042 * (j % 2);
-      curtain.pipe([x, 0, z], [x, -h, z], 0.066, -27, j % 2 ? silk : 0xea2015, 0.077);
-      curtain.pipe([x, -h, z], [x, -h - 0.071, z], 0.075, 3, gold);
-    }
-    curtains.push(part(root, curtain, mat, 0, 2.13, 0.814));
-  }
-  b.box(0, 1.19, -0.82, 1.64, 1.8, 0.082, -27, 0x4e080e);
-  for (const y of [0.19, 0.41, 2.06, 2.27]) {
-    b.box(0, y, 0, 1.88, 0.213, 1.9, -24, y < 0.3 ? 0x550910 : silk);
-    b.box(0, y + 0.079, 0, 1.92, 0.04, 1.94, 3, gold);
-  }
-  for (let i = 0; i < 9; i++) {
-    const r = 2.14 - i * 0.189;
-    b.box(0, 2.33 + i * 0.063, 0, r, 0.093, r, -24, i % 3 ? 0xaa0a11 : 0xca1811);
-  }
-  b.ball(0, 2.98, 0, 0.144, 0.19, 0.144, 3, gold);
-  for (const s of sides)
-    for (const e of sides)
-      b.rope(
-        [
-          [0, 2.89, 0],
-          [s * 0.92, 2.44, e * 0.92],
-          [s * 1.28, 2.57, e * 1.28],
-        ],
-        0.041,
-        3,
-        gold,
-      );
-  part(root, b, mat);
-  root.animate = (open, t) => {
-    curtains.forEach((c, i) => {
-      const s = i * 2 - 1;
-      c.position.x = s * (open * 0.72 + 0.014 * Math.sin(t * 3));
-      c.scale.x = 1 - 0.69 * open;
-      c.rotation.z = s * 0.21 * open;
-    });
-    charms.forEach(
-      (m, i) => (m.rotation.z = 0.11 * Math.sin(t * 2 + i) + open * 0.37 * Math.sin(t * 8)),
-    );
   };
   return root;
 }
@@ -602,7 +493,7 @@ export const spirits = {
   wardens,
   keeper: (mat) => sentinel(mat, false),
   frost: (mat) => sentinel(mat, true),
-  bride: (mat) => spectre(mat, true, false),
+  bride,
 };
 
 // A hooded bell keeper in the nave, a crown of split ice along the polar ridge.

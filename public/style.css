@@ -405,6 +405,16 @@ nav button.chosen:after {
 #guest i {
   opacity: 0.6;
 }
+#account.bamboo > :not(#guest):not(#error) {
+  display: none;
+}
+#account.bamboo #guest {
+  width: 100%;
+  font-size: 18px;
+  color: var(--milk);
+  padding: 17px 0;
+  background: linear-gradient(90deg, transparent, #801d19, transparent);
+}
 #guest:hover {
   color: var(--milk);
 }

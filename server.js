@@ -59,6 +59,7 @@ export function start({
   dir = path.join(root, 'data'),
   host = '0.0.0.0',
   preview = false,
+  bamboo = false,
 } = {}) {
   const database = path.join(dir, 'players.json');
   fs.mkdirSync(dir, { recursive: true });
@@ -71,6 +72,7 @@ export function start({
     : randomBytes(4).readUInt32LE();
   if (!fs.existsSync(routeFile)) fs.writeFileSync(routeFile, JSON.stringify({ seed }));
   const levels = campaign(seed);
+  const guestLevel = bamboo ? levels.find((l) => l.id === 'bamboo').n : 1;
   // Version 1.5 saved just an index. Resolve it against the original ten scenes.
   for (const user of users.values()) {
     const stage = levels.find((l) =>
@@ -150,8 +152,13 @@ export function start({
       try {
         const { mode, password } = msg;
         let user;
+        if (bamboo && mode !== 'guest') return fail('竹林试玩仅开放游客体验。');
         if (mode === 'guest') {
-          user = { name: '潜客·' + String(++guest).padStart(3, '0'), guest: true };
+          user = {
+            name: '潜客·' + String(++guest).padStart(3, '0'),
+            guest: true,
+            level: guestLevel,
+          };
         } else {
           const name = typeof msg.name === 'string' ? msg.name.trim().normalize('NFKC') : '';
           if (!/^[\p{L}\p{N}_-]{2,12}$/u.test(name))
@@ -202,7 +209,7 @@ export function start({
       return;
     }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ online: game.players.size }));
+    res.end(JSON.stringify({ online: game.players.size, bamboo }));
   }
   function upgrade(req, socket, head) {
     if (req.url !== '/link') return socket.destroy();
@@ -277,8 +284,14 @@ if (
   (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
 ) {
   const preview = process.argv.includes('--preview');
-  const front = preview ? Number(process.env.PORT || 3800) : 3800;
-  const server = start({ front, preview });
+  // A local guest session for trying the encounter without using a campaign save.
+  const bamboo = process.argv.includes('--bamboo');
+  const front = bamboo ? 3810 : preview ? Number(process.env.PORT || 3800) : 3800;
+  const back = bamboo ? 3811 : 3801;
+  const address = 'http://' + (bamboo ? '127.0.0.1' : 'localhost') + ':' + front;
+  const server = bamboo
+    ? start({ front, back, bamboo, host: '127.0.0.1', dir: path.join(root, 'data-bamboo') })
+    : start({ front, preview });
   for (const s of [server.api, server.ui])
     s.on('error', (e) => {
       console.error(
@@ -288,13 +301,18 @@ if (
     });
   server.ui.on('listening', () => {
     console.log(
-      '\n   DEEP POOL  /  深池\n   前端   http://localhost:' + front + '\n   后端   3801',
+      '\n   DEEP POOL  /  深池 1.7.0' +
+        (bamboo ? ' · 竹林试玩' : '') +
+        '\n   前端   ' +
+        address +
+        '\n   后端   ' +
+        back,
     );
     // Listing LAN addresses is optional. Some machines allow listening but
     // restrict network adapter enumeration.
     let interfaces = {};
     try {
-      interfaces = networkInterfaces();
+      if (!bamboo) interfaces = networkInterfaces();
     } catch {
       console.warn('   无法读取局域网地址，本机仍可正常游戏。');
     }
@@ -304,11 +322,7 @@ if (
           console.log('   局域网 http://' + item.address + ':' + front);
     console.log('\n   请保持本窗口开启。按 Ctrl+C 关闭游戏服务。\n');
     if (process.platform === 'win32' && process.argv.includes('--open'))
-      execFile(
-        'rundll32.exe',
-        ['url.dll,FileProtocolHandler', 'http://localhost:' + front + '/'],
-        () => {},
-      );
+      execFile('rundll32.exe', ['url.dll,FileProtocolHandler', address + '/'], () => {});
   });
   process.on('SIGINT', () => {
     server.close();

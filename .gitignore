@@ -1,5 +1,6 @@
 ﻿# Runtime & local saves
 data/
+data-bamboo/
 node.exe
 node_modules/
 

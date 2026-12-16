@@ -45,6 +45,7 @@ export class Soundscape {
         'mouse',
         'baby',
         'cistern',
+        'suona',
         'chimes',
         'wail',
         'goblin',
@@ -172,15 +173,14 @@ export class Soundscape {
   }
   fx(key) {
     switch (key) {
+      case 'suona':
+        this.procession ??= this.play('suona', 0.54, 1, true);
+        break;
       case 'chimes':
-        this.play('chimes', 0.63, 1, false, false, this.chairPan || 0);
+        this.chime ??= this.play('chimes', 0.27, 1, false, false, this.chairPan || 0);
         break;
       case 'wail':
-        this.play('wail', 0.73, 0.94, false, false, this.chairPan || 0);
-        break;
-      case 'shove':
-        this.play('impact', 0.91, 1.16);
-        this.play('water', 0.34, 0.72);
+        this.cry ??= this.play('wail', 0.65, 0.94, false, false, this.chairPan || 0);
         break;
       case 'splash':
         this.play('water', 0.9, 0.88 + Math.random() * 0.18);
@@ -189,6 +189,7 @@ export class Soundscape {
         this.play('water', 0.48, 1.42);
         break;
       case 'land':
+        this.silence();
         this.play('wood' + ((Math.random() * 4) | 0), 0.88, 0.8 + Math.random() * 0.15);
         this.last = performance.now();
         break;
@@ -199,6 +200,7 @@ export class Soundscape {
         this.play('snap', 0.76);
         break;
       case 'caught':
+        this.silence();
         this.play('impact', 0.96);
         this.bell(83, 0.48, 1.5, 28);
         break;
@@ -239,6 +241,15 @@ export class Soundscape {
     }
   }
   silence() {
+    for (const key of ['procession', 'chime', 'cry']) {
+      const sound = this[key];
+      if (!sound) continue;
+      const now = this.ctx.currentTime;
+      sound.gain.gain.setTargetAtTime(0, now, 0.024);
+      sound.s.stop(now + 0.15);
+      this[key] = null;
+    }
+    this.chairPan = 0;
     if (this.pant) {
       this.pant.s.stop();
       this.pant = null;
@@ -250,18 +261,24 @@ export class Soundscape {
       dz = h.z - me.z,
       d = Math.hypot(dx, dz);
     if (this.stage?.hunterKind === 'bride') {
-      const a = this.stage.rest,
-        x = a.x - me.x,
-        z = a.z - me.z;
-      this.chairPan = (x * Math.cos(yaw) - z * Math.sin(yaw)) / Math.max(1, Math.hypot(x, z));
-    }
-    if (me.wet && !me.down && h.mode === 'chase' && d < 13) {
+      if (me.wet && !me.down && h.target === me.id) {
+        // Retry after asynchronous decoding, or when unmuting mid-pursuit.
+        if (!this.procession) this.fx('suona');
+        const pan = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(1, d);
+        this.chairPan = Math.max(-1, Math.min(1, pan));
+        const clock = this.ctx.currentTime;
+        for (const sound of [this.procession, this.chime, this.cry])
+          sound?.side.pan.setTargetAtTime(this.chairPan * 0.8, clock, 0.04);
+        const amp = h.mode === 'strike' ? 0.34 : 0.54 + 0.26 * (1 - Math.min(1, d / 13));
+        this.procession?.gain.gain.setTargetAtTime(amp, clock, 0.065);
+      }
+      // Landing, capture, reset and leaving all pass through silence().
+    } else if (me.wet && !me.down && h.mode === 'chase' && d < 13) {
       const v = 1 - d / 13;
       if (!this.pant) {
         const kind = this.stage?.hunterKind;
-        const cry = kind === 'bride' ? 'wail' : kind;
         this.pant = this.play(
-          this.samples[cry] && kind !== 'mouse' && kind !== 'doubao' ? cry : 'breath',
+          this.samples[kind] && kind !== 'mouse' && kind !== 'doubao' ? kind : 'breath',
           0.015,
           1,
           true,

@@ -294,7 +294,9 @@ async function status() {
   if (playing) return;
   try {
     const res = await fetch('/health', { cache: 'no-store' });
-    const { online } = await res.json();
+    const { online, bamboo } = await res.json();
+    $('account').classList.toggle('bamboo', !!bamboo);
+    $('guestText').textContent = bamboo ? '竹林试玩 · 游客进入' : '游客体验';
     $('network').classList.add('live');
     $('online').textContent = '服务器在线';
     $('population').textContent = online + ' 人在线';
@@ -946,8 +948,17 @@ function hud(now, t) {
     if (me.wet) {
       warning = '落水 · ' + l.hunterName + '正在靠近';
       hint = '靠近木板，起跳脱险';
-    } else if (me.ambush && t - me.ambush.start < 1.25) warning = '轿铃响了 · 快躲开！';
-    else if (crack) warning = '木板断裂，快跳！';
+      if (l.hunterKind === 'bride') {
+        warning =
+          {
+            rise: '唢呐响起 · 红轿浮出水面',
+            chase: '红轿正在追你',
+            open: '轿帘开了 · 快跳！',
+            strike: '新娘出轿！',
+          }[frame.hunter.mode] || warning;
+        hint = '跳回木板或岸上就能脱险';
+      }
+    } else if (crack) warning = '木板断裂，快跳！';
     else if (frame.slow > t) warning = '淤泥减速 · ' + (frame.slow - t).toFixed(1) + ' 秒';
     if (me.floor === -2) hint = '走到中央的发光门前，沿楼梯下行';
     if (l.boards[me.floor]?.solo) hint = '单人板 · 仅容一人站立';
