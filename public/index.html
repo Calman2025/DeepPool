@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./social.css" />
     <link rel="stylesheet" href="./doubao.css" />
-    <link rel="preload" href="./assets/depths.png" as="image" />
+    <link rel="preload" href="./assets/depths.jpg" as="image" />
   </head>
   <body>
     <svg aria-hidden="true" width="0" height="0" style="position: absolute">
@@ -65,7 +65,7 @@
       <div id="entry">
         <h1 aria-label="深池"><span>深</span><span>池</span></h1>
         <div id="english"><i></i>DEEP POOL<i></i></div>
-        <form id="account" autocomplete="on">
+        <form id="account" autocomplete="on" action="javascript:void(0)">
           <nav>
             <button type="button" id="login" class="chosen">登录</button
             ><button type="button" id="register">注册</button>
@@ -112,7 +112,26 @@
         </form>
       </div>
       <footer><span data-icon="phones"></span>建议佩戴耳机体验</footer>
-      <div id="edition">V1.7.0</div>
+      <div id="edition">V1.8.0</div>
+      <script>
+        (function () {
+          var f = document.getElementById('account');
+          if (!f) return;
+          f.onsubmit = function (e) {
+            e.preventDefault();
+            window.__pendingAuth = 'submit';
+            var t = document.getElementById('enterText');
+            if (t) t.textContent = '正在加载…';
+          };
+          var g = document.getElementById('guest');
+          if (g)
+            g.onclick = function () {
+              window.__pendingAuth = 'guest';
+              var t = document.getElementById('enterText');
+              if (t) t.textContent = '正在加载…';
+            };
+        })();
+      </script>
     </main>
     <main id="play" hidden>
       <canvas id="scene" tabindex="0" aria-label="深池游戏画面"></canvas>
@@ -197,9 +216,15 @@
       </section>
       <div id="touch">
         <div id="stickArea">
-          <div id="stick"><div id="knob"></div></div>
+          <div id="stick">
+            <div class="stick-guides" aria-hidden="true">
+              <i class="up"></i><i class="right"></i><i class="down"></i><i class="left"></i>
+            </div>
+            <div id="stickAim" aria-hidden="true"></div>
+            <div id="knob"></div>
+          </div>
         </div>
-        <button id="leap"><span data-icon="leap"></span>跳跃</button>
+        <button id="leap" type="button"><span data-icon="leap"></span>跳跃</button>
       </div>
     </main>
     <div id="tools">

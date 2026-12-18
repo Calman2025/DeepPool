@@ -22,7 +22,11 @@ export class Soundscape {
     limit.ratio.value = 5;
     master.connect(limit);
     limit.connect(c.destination);
-    const ir = c.createBuffer(2, Math.floor(c.sampleRate * 3.6), c.sampleRate);
+    const mobile =
+      typeof matchMedia === 'function' &&
+      (matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 1);
+    const irSeconds = mobile ? 1.2 : 3.0;
+    const ir = c.createBuffer(2, Math.floor(c.sampleRate * irSeconds), c.sampleRate);
     for (let k = 0; k < 2; k++) {
       const a = ir.getChannelData(k);
       let prev = 0;
@@ -40,36 +44,43 @@ export class Soundscape {
     this.room.connect(wet).connect(master);
     this.setVolume(this.volume);
     this.reloadVoice();
-    await Promise.all(
+    const loadOne = async (file) => {
+      try {
+        const b = await (await fetch('./sound/' + file + '.mp3')).arrayBuffer();
+        this.samples[file] = await c.decodeAudioData(b);
+        if (file === 'mouse' || file === 'baby') this.levels[file] = envelope(this.samples[file]);
+        if (file === 'cistern' && this.stage?.original)
+          this.bed = this.play(file, 0.115, 1, true);
+      } catch {
+        /* The game also works without audio output. */
+      }
+    };
+    const loadQueue = async (files, concurrency) => {
+      let index = 0;
+      const worker = async () => {
+        while (index < files.length) {
+          const file = files[index++];
+          await loadOne(file);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, worker));
+    };
+    // Load core gameplay effects first, then stagger stage/ambience audio so entry never stalls.
+    await loadQueue(['wood0', 'wood1', 'wood2', 'wood3', 'water', 'impact', 'snap'], 3);
+    await loadQueue(
       [
+        'cistern',
+        'breath',
         'mouse',
         'baby',
-        'cistern',
         'suona',
         'chimes',
         'wail',
         'goblin',
         'alien',
         'wardens',
-        'water',
-        'wood0',
-        'wood1',
-        'wood2',
-        'wood3',
-        'breath',
-        'impact',
-        'snap',
-      ].map(async (file) => {
-        try {
-          const b = await (await fetch('./sound/' + file + '.mp3')).arrayBuffer();
-          this.samples[file] = await c.decodeAudioData(b);
-          if (file === 'mouse' || file === 'baby') this.levels[file] = envelope(this.samples[file]);
-          if (file === 'cistern' && this.stage?.original)
-            this.bed = this.play(file, 0.115, 1, true);
-        } catch {
-          /* The game also works without audio output. */
-        }
-      }),
+      ],
+      2,
     );
   }
   // Only retain the current decoded music buffer. Old sources fade and release it.

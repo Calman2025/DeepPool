@@ -2,14 +2,25 @@ import { stickDirection } from './jump.js';
 import { exitFade, exitPose, DOOR } from './exit.js';
 import { LINE, Greetings } from './greeting.js';
 import { RecordingEditor, isHost } from './recording.js';
-import { Portrait } from './portrait.js';
 import { PALETTE, AVATARS, lookOf } from './looks.js';
 import { navigation } from './channel.js';
 import { LEVELS, loadCampaign, pad, clamp } from './levels.js';
 import { Soundscape } from './audio.js';
-import { PoolView } from './render.js';
 const $ = (id) => document.getElementById(id);
 const touch = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 1;
+let renderMod, portraitMod;
+function loadRender() {
+  return (renderMod ??= import('./render.js').catch((err) => {
+    renderMod = null;
+    throw err;
+  }));
+}
+function loadPortrait() {
+  return (portraitMod ??= import('./portrait.js').catch((err) => {
+    portraitMod = null;
+    throw err;
+  }));
+}
 const icons = {
   camera:
     'M3 6h4l2-3h6l2 3h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1V7q0-1 1-1ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
@@ -38,7 +49,8 @@ function icon(el, key) {
     '"/></svg>';
 }
 document.querySelectorAll('[data-icon]').forEach((el) => icon(el, el.dataset.icon));
-for (let i = 0; i < 48; i++) {
+const moteCount = touch ? 12 : 26;
+for (let i = 0; i < moteCount; i++) {
   const el = document.createElement('i');
   el.style.cssText =
     'top:' +
@@ -107,6 +119,7 @@ const description = (choice) =>
   choice.avatar === 'diver' && !choice.color ? ['原色', 0x50727b] : PALETTE[choice.color];
 const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 
+let previewTicket = 0;
 function paintChoice() {
   const [tone] = description(draft);
   $('tintName').textContent = tone;
@@ -119,12 +132,17 @@ function paintChoice() {
     el.setAttribute('aria-pressed', String(draft.color === i));
     el.style.setProperty('--swatch', hex(shade));
   });
-  try {
-    if (!preview) preview = new Portrait($('portrait'));
-    preview.show(draft);
-  } catch {
-    $('spinTip').textContent = '请开启 WebGL 2 查看角色动作';
-  }
+  const ticket = ++previewTicket;
+  const targetDraft = { ...draft };
+  loadPortrait()
+    .then(({ Portrait }) => {
+      if (ticket !== previewTicket || modal !== 'appearance') return;
+      if (!preview) preview = new Portrait($('portrait'));
+      preview.show(targetDraft);
+    })
+    .catch(() => {
+      $('spinTip').textContent = '请开启 WebGL 2 查看角色动作';
+    });
 }
 for (const el of $('types').children)
   el.onclick = () => {
@@ -379,13 +397,22 @@ function leave(reason = '') {
   $('error').textContent = reason;
   status();
 }
-function join(type) {
+async function join(type) {
   if (loading || playing) return;
   $('error').textContent = '';
   if (!muted) sound(true);
   busy(true);
+  let PoolView;
   try {
-    if (!view) view = new PoolView($('scene'));
+    ({ PoolView } = await loadRender());
+  } catch (e) {
+    console.error(e);
+    leave('游戏资源加载失败，请刷新或重试。');
+    return;
+  }
+  if (!loading || playing) return;
+  try {
+    if (!view) view = new PoolView($('scene'), { mobile: touch });
     const secure = location.protocol === 'https:';
     const host = location.port === '3800' && !secure ? location.hostname + ':3801' : location.host;
     ws = new WebSocket((secure ? 'wss://' : 'ws://') + host + '/link');
@@ -457,6 +484,19 @@ $('account').onsubmit = (e) => {
   join(mode);
 };
 $('guest').onclick = () => join('guest');
+if (window.__pendingAuth) {
+  const pending = window.__pendingAuth;
+  window.__pendingAuth = null;
+  if (pending === 'guest') join('guest');
+  else if ($('username').value.trim() && $('password').value) join(mode);
+  else $('enterText').textContent = mode === 'login' ? '进入深池' : '注册并进入';
+}
+// Quietly warm up Three.js and renderer modules after the login UI is already interactive.
+const warmRender = () => {
+  if (!playing) loadRender().catch(() => {});
+};
+if ('requestIdleCallback' in window) requestIdleCallback(warmRender, { timeout: 1800 });
+else setTimeout(warmRender, 450);
 function unlock() {
   if (document.pointerLockElement) document.exitPointerLock();
 }
@@ -579,15 +619,20 @@ document.addEventListener('fullscreenchange', fullChange);
 document.addEventListener('webkitfullscreenchange', fullChange);
 window.addEventListener('resize', screenIcon);
 function pointer(e) {
-  return rotated ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY };
+  return rotated
+    ? { x: e.clientY, y: (document.documentElement.clientWidth || innerWidth) - e.clientX }
+    : { x: e.clientX, y: e.clientY };
 }
 function resetInput() {
   keys.clear();
   stickX = stickY = 0;
   jump = false;
   stickId = dragId = null;
-  stick.style.transform = $('knob').style.transform = '';
-  $('stick').classList.remove('moving');
+  dragMoved = false;
+  stick.style.transform = knob.style.transform = '';
+  stickAim.style.opacity = '0';
+  stickAim.style.transform = '';
+  stick.classList.remove('moving', 'active');
   if (playing) input();
 }
 function direction() {
@@ -687,6 +732,7 @@ document.addEventListener('mousemove', (e) => {
   }
   turn(e.movementX, e.movementY, false);
 });
+let dragMoved = false;
 $('scene').onpointerdown = (e) => {
   if (!playing || modal || me?.exit) return;
   if (chatting) {
@@ -697,10 +743,12 @@ $('scene').onpointerdown = (e) => {
     hideTitle();
     lock();
   }
+  if (dragId != null && dragId !== e.pointerId) return;
   const pt = pointer(e);
   px = pt.x;
   py = pt.y;
   dragId = e.pointerId;
+  dragMoved = e.pointerType === 'mouse';
   if (e.pointerType !== 'mouse' && !document.pointerLockElement)
     $('scene').setPointerCapture(e.pointerId);
 };
@@ -708,48 +756,117 @@ $('scene').onpointermove = (e) => {
   if (dragId !== e.pointerId || document.pointerLockElement || modal || me?.exit) return;
   if (e.pointerType === 'mouse' && !(e.buttons & 1)) return;
   const pt = pointer(e);
-  turn(pt.x - px, pt.y - py, e.pointerType !== 'mouse');
+  const dx = pt.x - px,
+    dy = pt.y - py;
+  if (!dragMoved) {
+    if (Math.hypot(dx, dy) < 3.5) return;
+    dragMoved = true;
+    px = pt.x;
+    py = pt.y;
+    return;
+  }
+  turn(dx, dy, e.pointerType !== 'mouse');
   px = pt.x;
   py = pt.y;
 };
 function endLook(e) {
-  if (e.pointerId === dragId) dragId = null;
+  if (e.pointerId === dragId) {
+    dragId = null;
+    dragMoved = false;
+  }
 }
 window.addEventListener('pointerup', endLook);
 window.addEventListener('pointercancel', endLook);
 const stick = $('stick'),
+  knob = $('knob'),
+  stickAim = $('stickAim'),
   zone = $('stickArea');
-let cx, cy, rad;
+let cx = 0,
+  cy = 0,
+  rad = 74,
+  stickMax = 52;
+function shapeTouchDirection(dx, dy, radius, prevX, prevY) {
+  const raw = stickDirection(dx, -dy, radius, prevX, prevY);
+  if (!raw.x && !raw.z) return raw;
+  const angle = Math.atan2(raw.x, raw.z);
+  const absA = Math.abs(angle);
+  let adjusted = angle;
+  // Soft forward stabilization compensates for natural left-thumb arc on phones
+  // while keeping smooth 360-degree analog steering outside the small center cone.
+  if (absA < 0.384) {
+    const cone = 0.175;
+    if (absA <= cone) adjusted = 0;
+    else {
+      const t = (absA - cone) / (0.384 - cone);
+      adjusted = Math.sign(angle) * t * t * (3 - 2 * t) * absA;
+    }
+  } else {
+    for (const axis of [Math.PI / 2, -Math.PI / 2, Math.PI, -Math.PI]) {
+      const diff = Math.atan2(Math.sin(angle - axis), Math.cos(angle - axis));
+      const absD = Math.abs(diff);
+      if (absD < 0.24) {
+        const cone = 0.105;
+        if (absD <= cone) adjusted = axis;
+        else {
+          const t = (absD - cone) / (0.24 - cone);
+          adjusted = axis + Math.sign(diff) * t * t * (3 - 2 * t) * absD;
+        }
+        break;
+      }
+    }
+  }
+  return { x: Math.sin(adjusted), z: Math.cos(adjusted) };
+}
 function stickMove(e) {
   if (e.pointerId !== stickId) return;
   const pt = pointer(e),
-    x = pt.x - cx,
-    y = pt.y - cy,
-    move = stickDirection(x, -y, rad, stickX, stickY);
+    dx = pt.x - cx,
+    dy = pt.y - cy,
+    dist = Math.hypot(dx, dy),
+    move = shapeTouchDirection(dx, dy, rad, stickX, stickY);
   const started = !!(stickX || stickY) !== !!(move.x || move.z);
   stickX = move.x;
   stickY = move.z;
-  $('knob').style.transform =
-    'translate(' + stickX * rad * 0.59 + 'px,' + -stickY * rad * 0.59 + 'px)';
-  stick.classList.toggle('moving', !!(stickX || stickY));
+  const moving = !!(stickX || stickY);
+  const travel = Math.min(dist, stickMax);
+  if (moving) {
+    knob.style.transform =
+      'translate(' + (stickX * travel).toFixed(1) + 'px,' + (-stickY * travel).toFixed(1) + 'px)';
+    const deg = (Math.atan2(stickX, stickY) * 180) / Math.PI;
+    stickAim.style.opacity = '1';
+    stickAim.style.transform = 'rotate(' + deg.toFixed(1) + 'deg)';
+  } else {
+    const micro = dist ? Math.min(dist, stickMax * 0.2) / dist : 0;
+    knob.style.transform =
+      'translate(' + (dx * micro).toFixed(1) + 'px,' + (dy * micro).toFixed(1) + 'px)';
+    stickAim.style.opacity = '0';
+  }
+  stick.classList.toggle('moving', moving);
   if (started || performance.now() - stamp > 15) input();
 }
 zone.onpointerdown = (e) => {
-  if (stickId != null || chatting || me?.exit) return;
+  if (stickId != null || chatting || modal || me?.exit) return;
+  e.preventDefault();
+  e.stopPropagation();
+  stick.style.transform = '';
   const b = stick.getBoundingClientRect(),
     pt = pointer(e);
-  const center = pointer({ clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 });
-  cx = center.x;
-  cy = center.y;
-  rad = b.width * 0.56;
-  if (Math.hypot(pt.x - cx, pt.y - cy) > rad) {
-    cx = pt.x;
-    cy = pt.y;
-    stick.style.transform = 'translate(' + (cx - center.x) + 'px,' + (cy - center.y) + 'px)';
-  }
+  const size = Math.max(b.width, b.height) || 140;
+  const baseCenter = pointer({ clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 });
+  // Always anchor neutral origin at exact touchdown point so pushing straight up is always pure forward.
+  cx = pt.x;
+  cy = pt.y;
+  rad = size * 0.5;
+  stickMax = size * 0.36;
+  stick.style.transform =
+    'translate(' + (cx - baseCenter.x).toFixed(1) + 'px,' + (cy - baseCenter.y).toFixed(1) + 'px)';
+  knob.style.transform = '';
+  stickAim.style.opacity = '0';
+  stickX = stickY = 0;
+  stick.classList.add('active');
+  stick.classList.remove('moving');
   stickId = e.pointerId;
   zone.setPointerCapture(stickId);
-  stickMove(e);
 };
 zone.onpointermove = stickMove;
 zone.onlostpointercapture =
@@ -759,14 +876,17 @@ zone.onlostpointercapture =
       if (e.pointerId === stickId) {
         stickId = null;
         stickX = stickY = 0;
-        stick.style.transform = $('knob').style.transform = '';
-        stick.classList.remove('moving');
+        stick.style.transform = knob.style.transform = '';
+        stickAim.style.opacity = '0';
+        stickAim.style.transform = '';
+        stick.classList.remove('moving', 'active');
         input();
       }
     };
 $('leap').onpointerdown = (e) => {
-  if (chatting) return;
+  if (chatting || modal || me?.exit) return;
   e.preventDefault();
+  e.stopPropagation();
   jump = true;
   input();
 };
@@ -928,10 +1048,12 @@ function snapshot(data) {
 function hud(now, t) {
   const l = LEVELS[me.n - 1],
     { left, dx, dz } = navigation(l, me, DOOR);
-  $('meters').textContent = '出口 ' + Math.ceil(left) + ' m';
+  const metersText = '出口 ' + Math.ceil(left) + ' m';
+  if ($('meters').textContent !== metersText) $('meters').textContent = metersText;
   const heading = Math.atan2(dx, dz) - yaw;
   const off = Math.atan2(Math.sin(heading), Math.cos(heading));
-  $('direction').style.left = 48 + clamp(off / 1.22, -1, 1) * 45 + '%';
+  const dirLeft = (48 + clamp(off / 1.22, -1, 1) * 45).toFixed(2) + '%';
+  if ($('direction').style.left !== dirLeft) $('direction').style.left = dirLeft;
   $('look').hidden =
     touch ||
     chatting ||
@@ -1036,8 +1158,8 @@ function tick(now) {
     const inControls =
       touch &&
       pt &&
-      pt[1] > view.height * 0.54 &&
-      (pt[0] - margin < view.width * 0.26 || pt[0] + margin > view.width * 0.74);
+      pt[1] > view.height * 0.46 &&
+      (pt[0] - margin < view.width * 0.32 || pt[0] + margin > view.width * 0.72);
     const fits =
       pt &&
       !inControls &&

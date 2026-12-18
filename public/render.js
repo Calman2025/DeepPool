@@ -21,8 +21,9 @@ function release(object, keep) {
   for (const a of assets) if (!keep.has(a)) a.dispose();
 }
 export class PoolView {
-  constructor(el) {
+  constructor(el, { mobile = false } = {}) {
     this.el = el;
+    this.mobile = !!mobile;
     this.render = new T.WebGLRenderer({
       canvas: el,
       antialias: false,
@@ -32,26 +33,21 @@ export class PoolView {
     this.camera = new T.PerspectiveCamera(71, 1, 0.042, 132);
     this.camera.rotation.order = 'YXZ';
     this.mirror = this.camera.clone();
-    this.target = new T.WebGLRenderTarget(512, 288);
+    this.target = null;
     this.loader = new T.TextureLoader();
-    this.atlas = this.loader.load('./assets/matter.png');
-    this.faces = this.loader.load('./assets/faces.png');
-    this.realm = this.loader.load('./assets/realm.png');
-    this.night = this.loader.load('./assets/night.png');
+    this.atlas = this.loader.load('./assets/matter.jpg');
     this.atlas.anisotropy = Math.min(4, this.render.capabilities.getMaxAnisotropy());
+    this.faces = null;
+    this.realm = null;
+    this.night = null;
+    this.wedding = null;
     this.noise = waterNormals();
     this.glow = gradient('halo');
     this.shade = gradient('shade');
-    this.shared = new Set([
-      this.faces,
-      this.realm,
-      this.night,
-      this.atlas,
-      this.noise,
-      this.glow,
-      this.shade,
-    ]);
+    this.shared = new Set([this.atlas, this.noise, this.glow, this.shade]);
     this.pose = new T.Object3D();
+    this._v1 = new T.Vector3();
+    this._v2 = new T.Vector3();
     this.players = new Map();
     this.clock = 0;
     this.quality = localStorage.poolQuality || 'auto';
@@ -61,14 +57,38 @@ export class PoolView {
     this.splashAt = -100;
     this.strikeAt = -100;
     this.lastLand = -100;
-    this.low = false;
+    // Start mobile devices directly in fast mode under auto quality to avoid a long initial stutter.
+    this.low = this.mobile;
     this.resize();
     this.onresize = () => this.resize();
     window.addEventListener('resize', this.onresize);
   }
+  ensureTexture(prop, path, anisotropy = false) {
+    if (!this[prop]) {
+      const tex = this.loader.load(path);
+      if (anisotropy) tex.anisotropy = this.atlas.anisotropy;
+      this[prop] = tex;
+      this.shared.add(tex);
+    }
+    return this[prop];
+  }
+  ensureTarget() {
+    if (!this.target) this.target = new T.WebGLRenderTarget(256, 144);
+    const aspect = this.width && this.height ? this.width / this.height : 16 / 9;
+    const w = this.fast ? 288 : 640;
+    const h = Math.max(1, Math.round(w / aspect));
+    if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
+    return this.target;
+  }
   resize() {
-    this.fast = this.quality === 'low' || (this.quality === 'auto' && this.low);
-    const budget = this.fast ? 640000 : this.quality === 'high' ? 3250000 : 1580000;
+    this.fast = this.quality === 'low' || (this.quality === 'auto' && (this.low || this.mobile));
+    const budget = this.fast
+      ? this.mobile
+        ? 720000
+        : 640000
+      : this.quality === 'high'
+        ? 3250000
+        : 1580000;
     const rotated = document.body.classList.contains('sideways');
     this.width = rotated ? innerHeight : innerWidth;
     this.height = rotated ? innerWidth : innerHeight;
@@ -79,7 +99,7 @@ export class PoolView {
     this.camera.aspect = aspect;
     this.camera.fov = aspect < 1 ? 82 : 70;
     this.camera.updateProjectionMatrix();
-    this.target.setSize(this.fast ? 288 : 640, Math.round((this.fast ? 288 : 640) / aspect));
+    if (!this.fast || this.target) this.ensureTarget();
   }
   build(n) {
     if (this.scene) release(this.scene, this.shared);
@@ -90,23 +110,24 @@ export class PoolView {
     root.background = new T.Color(l.fog);
     root.fog = new T.Fog(root.background, 0.18 * l.range, l.range);
     const bamboo = l.hunterKind === 'bride';
-    if (bamboo && !this.wedding) {
-      this.wedding = this.loader.load('./assets/wedding.png');
-      this.wedding.anisotropy = this.atlas.anisotropy;
-      this.shared.add(this.wedding);
-    }
+    const needsRealm = !l.original || l.id === 'glass' || !!l.channel;
+    const needsFaces = !l.original && !bamboo;
+    const realmTex = needsRealm ? this.ensureTexture('realm', './assets/realm.jpg') : this.atlas;
+    const facesTex = needsFaces ? this.ensureTexture('faces', './assets/faces.jpg') : this.atlas;
+    const weddingTex = bamboo ? this.ensureTexture('wedding', './assets/wedding.jpg', true) : null;
+    const reflectionTex = !this.fast ? this.ensureTarget().texture : this.atlas;
     const { solid, water, uniforms } = surfaces(
       l,
       this.atlas,
       this.noise,
-      this.target.texture,
-      this.realm,
-      this.faces,
-      bamboo ? this.wedding : null,
+      reflectionTex,
+      realmTex,
+      facesTex,
+      weddingTex,
     );
     this.uniforms = uniforms;
     this.solid = solid;
-    horizon(root, l, this.night);
+    if (l.sky != null) horizon(root, l, this.ensureTexture('night', './assets/night.jpg'));
     const { dust, doors, signals } = room(root, l, solid, this.glow);
     this.signals = signals;
     if (l.sky != null) this.air = mist(root, l, this.noise);
@@ -281,7 +302,7 @@ export class PoolView {
   }
 
   project(x, y, z) {
-    const p = V(x, y, -z).project(this.camera);
+    const p = this._v2.set(x, y, -z).project(this.camera);
     if (p.z > 1 || p.z < 0 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.1) return null;
     return [this.width * (p.x + 1) * 0.5, this.height * (1 - p.y) * 0.5];
   }
@@ -290,9 +311,9 @@ export class PoolView {
     this.clock = t;
     this.lastMe = me;
     this.frame++;
-    if (this.quality === 'auto' && !this.low && this.frame > 24) {
-      this.strain = clamp(this.strain + (dt > 0.033 ? 1 : -0.45), 0, 33);
-      if (this.strain >= 32) {
+    if (this.quality === 'auto' && !this.low && !this.mobile && this.frame > 8) {
+      this.strain = clamp(this.strain + (dt > 0.036 ? 2.5 : -0.5), 0, 26);
+      if (this.strain >= 24) {
         this.low = true;
         this.resize();
       }
@@ -326,7 +347,7 @@ export class PoolView {
       stride * 0.044 -
       dip * 0.14 +
       (me.wet ? Math.sin(t * 3.45) * 0.044 : 0);
-    cam.position.lerp(V(me.x, me.exit || me.done ? eye : Math.max(0.31, eye), -me.z), ease);
+    cam.position.lerp(this._v1.set(me.x, me.exit || me.done ? eye : Math.max(0.31, eye), -me.z), ease);
     cam.rotation.set(
       pitch + shake * 0.15 * Math.sin(t * 39),
       -yaw,
@@ -410,6 +431,8 @@ export class PoolView {
     this.people(frame, me, dt, t, yaw);
     const renderer = this.render;
     if (!this.fast) {
+      const target = this.ensureTarget();
+      if (u.reflection.value !== target.texture) u.reflection.value = target.texture;
       const mirror = this.mirror;
       mirror.copy(cam);
       mirror.position.y = -cam.position.y;
@@ -417,7 +440,7 @@ export class PoolView {
       mirror.rotation.z = -cam.rotation.z;
       this.water.visible = false;
       this.ao.visible = false;
-      renderer.setRenderTarget(this.target);
+      renderer.setRenderTarget(target);
       renderer.render(this.scene, mirror);
       this.water.visible = this.ao.visible = true;
       renderer.setRenderTarget(null);

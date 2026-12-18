@@ -10,7 +10,7 @@ export class Portrait {
     this.render = new T.WebGLRenderer({ canvas: el, alpha: true, antialias: true });
     this.scene = new T.Scene();
     this.camera = new T.OrthographicCamera(-1.5, 1.5, 1, -1, 0.01, 18);
-    this.shader = surfaces(LEVELS[0], new T.TextureLoader().load('./assets/matter.png'), null, null);
+    this.shader = surfaces(LEVELS[0], new T.TextureLoader().load('./assets/matter.jpg'), null, null);
     this.shader.uniforms.farLimit.value = 500;
     this.angle = 0;
     this.drag = null;

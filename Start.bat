@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 chcp 65001 >nul
-title Deep Pool 1.7.0
+title Deep Pool 1.8.0
 set "MODE="
 if /I "%~1"=="--bamboo" set "MODE=--bamboo"
-echo Deep Pool 1.7.0
+echo Deep Pool 1.8.0
 pushd "%~dp0" || goto folder_error
 if not exist "server.js" goto incomplete
 if not exist "package.json" goto incomplete

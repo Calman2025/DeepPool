@@ -59,13 +59,19 @@ export class Atmosphere {
         }`,
     });
     this.bounds = material.uniforms.clip.value;
+    this._w = 0;
+    this._h = 0;
     this.scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
   }
   draw(renderer, scene, camera) {
     const { width, height } = renderer.domElement;
     this.pixel.set(1 / width, 1 / height);
     this.bounds.set(camera.near, camera.far);
-    this.buffer.setSize(width, height);
+    if (width !== this._w || height !== this._h) {
+      this._w = width;
+      this._h = height;
+      this.buffer.setSize(width, height);
+    }
     renderer.setRenderTarget(this.buffer);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);

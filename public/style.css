@@ -2,15 +2,18 @@
   font-family: Ink;
   src: url(assets/ma-shan-zheng-116-400-normal.woff2);
   unicode-range: U+6DF1;
+  font-display: swap;
 }
 @font-face {
   font-family: Ink;
   src: url(assets/ma-shan-zheng-111-400-normal.woff2);
   unicode-range: U+6C60;
+  font-display: swap;
 }
 @font-face {
   font-family: Teko;
   src: url(assets/teko.woff2);
+  font-display: swap;
 }
 :root {
   --ember: #f39a59;
@@ -104,7 +107,7 @@ svg {
   flex: none;
 }
 .art {
-  background: #040909 url(assets/depths.png) center center/cover no-repeat;
+  background: #040909 url(assets/depths.jpg) center center/cover no-repeat;
 }
 .veil {
   background:
@@ -129,7 +132,11 @@ svg {
   border-radius: 100%;
   box-shadow: 0 0 5px #d1ecee;
   opacity: 0;
+  will-change: transform, opacity;
   animation: rise 14s linear infinite;
+}
+#gate[hidden] #motes i {
+  animation-play-state: paused;
 }
 @keyframes rise {
   0% {
@@ -814,8 +821,8 @@ dd {
 #stickArea {
   bottom: 0;
   left: 0;
-  height: 50%;
-  width: 40%;
+  height: 58%;
+  width: 48%;
 }
 #stick,
 #leap {
@@ -824,44 +831,128 @@ dd {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: #0b161952;
-  border: 1px solid #ddf3ef6e;
-  box-shadow: inset 0 0 26px #a6ebf82b;
+  background: #0b16195c;
+  border: 1.5px solid #ddf3ef78;
+  box-shadow: inset 0 0 28px #a6ebf82b;
 }
 #stick {
-  width: 112px;
-  height: 112px;
-  left: max(7vw, env(safe-area-inset-left));
-  bottom: max(8vh, env(safe-area-inset-bottom));
+  width: 156px;
+  height: 156px;
+  left: max(6vw, env(safe-area-inset-left));
+  bottom: max(7vh, env(safe-area-inset-bottom));
+  will-change: transform;
+}
+#stick .stick-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#stick .stick-guides i {
+  position: absolute;
+  background: #ddf3ef52;
+  border-radius: 2px;
+}
+#stick .stick-guides i.up {
+  top: 7px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  background: none;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 9px solid #a8f0e2b8;
+  transform: translateX(-50%);
+}
+#stick .stick-guides i.down {
+  bottom: 10px;
+  left: 50%;
+  width: 3px;
+  height: 8px;
+  transform: translateX(-50%);
+}
+#stick .stick-guides i.left {
+  left: 10px;
+  top: 50%;
+  width: 8px;
+  height: 3px;
+  transform: translateY(-50%);
+}
+#stick .stick-guides i.right {
+  right: 10px;
+  top: 50%;
+  width: 8px;
+  height: 3px;
+  transform: translateY(-50%);
+}
+#stickAim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s;
+}
+#stickAim:before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 14px;
+  height: 4px;
+  border-radius: 3px;
+  background: #9ce8dc;
+  box-shadow: 0 0 10px #9ce8dc;
+  transform: translateX(-50%);
 }
 #knob {
-  width: 46px;
-  height: 46px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
-  background: #e0f5ee73;
-  border: 1px solid #f9ffff9e;
+  background: radial-gradient(circle at 38% 35%, #f4fffc9e, #c8efe66e);
+  border: 1.5px solid #f9ffffb5;
+  box-shadow: 0 2px 10px #0000004d;
+  will-change: transform;
+  pointer-events: none;
+}
+#stick.active {
+  border-color: #b7efe6a8;
+  background: #0f252970;
 }
 #stick.moving {
   border-color: #9ce8dc;
   background: #58dfc42b;
 }
+#stick.moving #knob {
+  border-color: #ffffffdb;
+  background: radial-gradient(circle at 38% 35%, #ffffffc7, #9ce8dc96);
+}
 #leap {
-  right: max(8vw, env(safe-area-inset-right));
-  bottom: max(11vh, env(safe-area-inset-bottom));
-  width: 86px;
-  height: 86px;
+  right: max(6vw, env(safe-area-inset-right));
+  bottom: max(9vh, env(safe-area-inset-bottom));
+  width: 96px;
+  height: 96px;
   flex-direction: column;
-  font-size: 14px;
-  gap: 2px;
+  font-size: 15px;
+  font-weight: 600;
+  gap: 3px;
 }
 #leap svg {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
 }
 #leap:active {
   background: #dc97546e;
 }
 @media (pointer: coarse), (max-width: 700px) {
+  h1 {
+    filter: none;
+    text-shadow:
+      0 3px 16px #01090ae0,
+      0 0 2px #dceee855;
+  }
+  #motes i {
+    box-shadow: none;
+  }
   #touch {
     display: block;
   }
@@ -953,10 +1044,10 @@ dd {
     gap: 4px;
   }
   #stick {
-    left: 6vw;
+    left: max(5vw, env(safe-area-inset-left));
   }
   #leap {
-    right: 6vw;
+    right: max(5vw, env(safe-area-inset-right));
   }
   #edition,
   footer {
@@ -1120,12 +1211,16 @@ dd {
     font-size: 13px;
   }
   #stick {
-    width: 98px;
-    height: 98px;
+    width: 138px;
+    height: 138px;
+  }
+  #knob {
+    width: 56px;
+    height: 56px;
   }
   #leap {
-    width: 78px;
-    height: 78px;
+    width: 88px;
+    height: 88px;
   }
   #invite {
     width: 212px;
@@ -1236,16 +1331,20 @@ body.sideways {
   font-size: 14px;
 }
 .sideways #stick {
-  bottom: 16%;
-  left: 15%;
-  width: 95px;
-  height: 95px;
+  bottom: 11%;
+  left: 11%;
+  width: 138px;
+  height: 138px;
+}
+.sideways #knob {
+  width: 56px;
+  height: 56px;
 }
 .sideways #leap {
-  bottom: 10%;
-  right: 8%;
-  width: 75px;
-  height: 75px;
+  bottom: 9%;
+  right: 7%;
+  width: 88px;
+  height: 88px;
 }
 .sideways .dialog {
   width: min(480px, 86vh);

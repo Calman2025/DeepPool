@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { networkInterfaces } from 'node:os';
 import { execFile } from 'node:child_process';
 import { WebSocketServer } from './vendor/ws/wrapper.mjs';
@@ -20,11 +21,17 @@ const mime = {
   '.css': 'text/css; charset=utf-8',
   '.woff2': 'font/woff2',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
 };
+const compressible = new Set(['.js', '.html', '.css', '.svg']);
+const longCache = new Set(['.jpg', '.jpeg', '.webp', '.png', '.woff2', '.mp3', '.ogg', '.wav']);
+const gzipCache = new Map();
 const derive = promisify(scrypt);
 function staticFiles(req, res) {
   try {
@@ -33,18 +40,50 @@ function staticFiles(req, res) {
       web,
       '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)),
     );
-    if (
-      !file.startsWith(web + path.sep) ||
-      !mime[path.extname(file)] ||
-      !fs.statSync(file).isFile()
-    )
-      throw Error();
-    res.writeHead(200, {
-      'Content-Type': mime[path.extname(file)],
-      'Cache-Control': 'no-cache',
+    const ext = path.extname(file);
+    if (!file.startsWith(web + path.sep) || !mime[ext]) throw Error();
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) throw Error();
+    const etag = '"' + stat.size.toString(16) + '-' + Math.trunc(stat.mtimeMs).toString(16) + '"';
+    const cacheControl = longCache.has(ext) ? 'public, max-age=86400' : 'no-cache';
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, {
+        ETag: etag,
+        'Cache-Control': cacheControl,
+      });
+      res.end();
+      return;
+    }
+    const headers = {
+      'Content-Type': mime[ext],
+      'Cache-Control': cacheControl,
+      ETag: etag,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-    });
+    };
+    const acceptsGzip =
+      compressible.has(ext) &&
+      stat.size > 1024 &&
+      /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+    if (acceptsGzip) {
+      let entry = gzipCache.get(file);
+      if (!entry || entry.etag !== etag) {
+        entry = { etag, body: gzipSync(fs.readFileSync(file), { level: 6 }) };
+        gzipCache.set(file, entry);
+      }
+      headers['Content-Encoding'] = 'gzip';
+      headers['Content-Length'] = entry.body.length;
+      headers.Vary = 'Accept-Encoding';
+      res.writeHead(200, headers);
+      res.end(req.method === 'HEAD' ? undefined : entry.body);
+      return;
+    }
+    headers['Content-Length'] = stat.size;
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
     fs.createReadStream(file)
       .on('error', () => res.destroy())
       .pipe(res);
@@ -301,7 +340,7 @@ if (
     });
   server.ui.on('listening', () => {
     console.log(
-      '\n   DEEP POOL  /  深池 1.7.0' +
+      '\n   DEEP POOL  /  深池 1.8.0' +
         (bamboo ? ' · 竹林试玩' : '') +
         '\n   前端   ' +
         address +

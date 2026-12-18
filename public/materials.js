@@ -414,11 +414,11 @@ void main(){
 
 // Tileable multi-frequency noise and its derivatives, stored as a small GPU lookup table.
 export function waterNormals() {
-  const s = 256,
+  const s = 128,
     field = new Float32Array(s * s),
     data = new Uint8Array(s * s * 4);
   const lerp = (a, b, k) => a + (b - a) * k;
-  for (const n of [8, 16, 32, 64, 128]) {
+  for (const n of [8, 16, 32, 64]) {
     const grid = Float32Array.from({ length: n * n }, () => Math.random() - 0.5);
     const get = (x, y) => grid[(x % n) + n * (y % n)];
     for (let y = 0; y < s; y++)
